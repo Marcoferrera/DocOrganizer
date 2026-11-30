@@ -19,4 +19,6 @@ config_local.py
 .DS_Store
 Thumbs.db
 analysis_*.csv
+baseline*.json
+labels_*.csv
 build_log.txt
