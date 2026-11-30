@@ -63,7 +63,7 @@ def classify_kind(filename: str, text: str) -> dict:
     return {"kind": "Indefinido", "suggestion": "", "evidence": "contexto insuficiente", "new_folder": False}
 
 
-STOP_WORDS = set("para como sobre entre onde quando este esta esse essa aquele aquela muitos muito todos todas pelos pelas uma uns das dos que com sem nao mais menos seu sua seus suas curso aula material pagina capitulo univesp universidade ensino texto trabalho atividade semana modulo professor aluno turma documento escola educacao nome data pdf www https org com book ebook caso cada dados tabela fato artigo resultado resultados federal empresas with their what more from this that there and the marcos aurelio ferreira miranda conclusao certificado grupo individual template modelo resposta respostas exemplo exemplos".split())
+STOP_WORDS = set("para como sobre entre onde quando este esta esse essa aquele aquela muitos muito todos todas pelos pelas uma uns das dos que com sem nao mais menos seu sua seus suas curso aula material pagina capitulo univesp universidade ensino texto trabalho atividade semana modulo professor aluno turma documento escola educacao nome data pdf www https org com book ebook caso cada dados tabela fato artigo resultado resultados federal empresas with their what more from this that there and the conclusao certificado grupo individual template modelo resposta respostas exemplo exemplos".split())
 
 
 def keywords(value: str) -> Counter:

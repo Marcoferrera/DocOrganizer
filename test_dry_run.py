@@ -8,7 +8,7 @@ from reportlab.pdfgen import canvas
 from reportlab.lib.utils import ImageReader
 from PIL import Image, ImageDraw, ImageFont
 
-from engine_v2 import Proposal, _destination, analyze, available_ocr, execute, extract_pdf, undo_last
+from engine_v2 import Proposal, _destination, analyze, available_ocr, execute, extract_pdf, stability_token, undo_last
 from subject_classifier import classify_kind
 
 
@@ -95,7 +95,8 @@ class DryRunTests(unittest.TestCase):
             (root / "DEV").mkdir()
             source = root / "Prompts.pdf"
             pdf(source, "Prompts para Claude")
-            proposal = Proposal(source, "DEV/Prompts e IA", "", "", "", source.name, source.name, "", False)
+            proposal = Proposal(source, "DEV/Prompts e IA", "", "", "", source.name, source.name, "", False,
+                                identity=stability_token(source))
             db = root / "history.db"
             self.assertEqual(execute(root, [proposal], db)["moved"], 1)
             new_folder = root / "DEV" / "Prompts e IA"

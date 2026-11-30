@@ -29,6 +29,22 @@ DB_PATH = APP_DIR / "history_v2.db"
 MAX_OCR_PAGES = 10
 MAX_OCR_RENDER_PAGES = 2
 MAX_PDF_MB = 100
+FINGERPRINT_BYTES = 128 * 1024
+
+
+def stability_token(path: Path) -> tuple[int, int, str]:
+    """Record the analyzed file's size, modification time and sampled content."""
+    before = path.stat()
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        digest.update(stream.read(FINGERPRINT_BYTES))
+        if before.st_size > FINGERPRINT_BYTES:
+            stream.seek(max(0, before.st_size - FINGERPRINT_BYTES))
+            digest.update(stream.read(FINGERPRINT_BYTES))
+    after = path.stat()
+    if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+        raise RuntimeError("Arquivo mudou durante a análise")
+    return before.st_size, before.st_mtime_ns, digest.hexdigest()
 
 
 def sha256(path: Path) -> str:
@@ -97,6 +113,7 @@ class Proposal:
     excerpt: str = ""
     kind: str = "Indefinido"
     new_folder: bool = False
+    identity: tuple[int, int, str] | None = None
 
 
 def analyze(root: Path, use_ocr: bool = True, progress: Callable[[int, int], None] | None = None,
@@ -115,6 +132,11 @@ def analyze(root: Path, use_ocr: bool = True, progress: Callable[[int, int], Non
             result = extract_pdf(path, use_ocr)
         except Exception as error:
             result = {"text": "", "title": "", "warning": str(error), "ocr_pages": 0}
+        try:
+            result["identity"] = stability_token(path)
+        except (OSError, RuntimeError) as error:
+            result["identity"] = None
+            result["warning"] = "; ".join(filter(None, (result.get("warning"), str(error))))
         extracted.append((path, result))
         if progress:
             progress(index, len(documents))
@@ -174,7 +196,7 @@ def analyze(root: Path, use_ocr: bool = True, progress: Callable[[int, int], Non
                                 proposed_name, path.name, current, needs_review,
                                 "KEEP" if needs_review or not subject or subject == current else "MOVE",
                                 " ".join(result["text"].split())[:1400], kind["kind"],
-                                bool(subject and not (root / subject).is_dir()))
+                                bool(subject and not (root / subject).is_dir()), result.get("identity"))
             proposals.append(proposal)
         except Exception as error:
             proposals.append(Proposal(path, "", "", "", str(error), path.name, path.name,
@@ -263,7 +285,11 @@ def execute(root: Path, proposals: list[Proposal], db_path: Path = DB_PATH, prog
             try:
                 if not source.is_file() or source.is_symlink() or not source.resolve().is_relative_to(root):
                     raise ValueError("Origem inválida ou ausente")
+                if proposal.identity is None or stability_token(source) != proposal.identity:
+                    raise RuntimeError("Arquivo mudou desde a análise; analise novamente")
                 source_hash = sha256(source)
+                if stability_token(source) != proposal.identity:
+                    raise RuntimeError("Arquivo mudou durante a preparação; analise novamente")
                 target = _destination(root, proposal.subject, proposal.proposed_name)
                 if source.resolve() == target.resolve():
                     counts["skipped"] += 1
@@ -288,6 +314,9 @@ def execute(root: Path, proposals: list[Proposal], db_path: Path = DB_PATH, prog
             except Exception as error:
                 counts["failed"] += 1
                 errors.append(f"{source.name}: {error}")
+                db.execute("INSERT INTO moves (session_id, source, destination, hash, status) VALUES (?, ?, ?, ?, 'FAILED')",
+                           (session_id, str(source), "", ""))
+                db.commit()
             if progress:
                 progress(index, len(approved))
         status = "CANCELLED" if cancel and cancel() else "PARTIAL" if counts["failed"] else "DONE"
