@@ -9,7 +9,7 @@ Desenvolver a versão 3 do organizador local e offline de PDFs para Windows. As 
 - A branch principal contém a versão 2.2 e o diagnóstico somente leitura `baseline_v2.py`.
 - `engine_v2.py` impede movimentos se o PDF mudar após a análise e registra falhas.
 - A classificação adaptativa em `adaptive_analysis.py` produz `SEGURA`, mas esse estado não decide movimentos; o fluxo efetivo de execução passa por `subject_classifier.py` e `engine_v2.py`.
-- O fluxo antigo da v1 ainda existe e pode mover arquivos com menos proteções. Não o use para organizar documentos.
+- Os módulos executáveis da v1 foram removidos da árvore atual e permanecem apenas no histórico Git. Não use versões antigas deles para organizar documentos.
 - `docs/BASELINE_V2.md` explica a medição com rótulos privados. Nenhuma taxa de acerto foi validada por revisão humana.
 
 ## Como trabalhar
