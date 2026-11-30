@@ -10,6 +10,11 @@ Nova implementação focada na organização offline de PDFs por matéria ou cat
 - Inclui instalador Windows com OCR local.
 
 O instalador não é assinado digitalmente. A versão 2 não importa o histórico de desfazer da versão 1.3. Sugestões incertas precisam de revisão humana.
+
+# DocOrganizer 2.1.0
+
+Não publicada.
+
 # DocOrganizer 2.2.0
 
 - Leitura adaptativa de PDFs: até 16 páginas, incluindo início, capítulos do sumário navegável e amostras posteriores.

@@ -17,7 +17,7 @@ O aplicativo evita sobrescrever arquivos. Quando existe um arquivo idêntico no 
 
 ## Classificação
 
-O aplicativo identifica primeiro o contexto geral: faculdade, desenvolvimento, pessoal, música ou indefinido. Depois sugere uma pasta entre as existentes ou propõe uma nova, com base no nome e no texto extraído. Termos como “prompt” não bastam para classificar um arquivo como material de uma disciplina. Pastas existentes e PDFs já organizados ajudam a sugerir destinos, mas propostas de nova pasta e sugestões incertas exigem revisão. A busca de pastas é limitada à pasta PDF selecionada e suas subpastas. A leitura é limitada às primeiras 10 páginas; no máximo duas páginas sem texto recebem OCR para manter a análise viável em lotes grandes.
+O aplicativo identifica primeiro o contexto geral: faculdade, desenvolvimento, pessoal, música ou indefinido. Depois sugere uma pasta entre as existentes ou propõe uma nova, com base no nome e no texto extraído. Termos como “prompt” não bastam para classificar um arquivo como material de uma disciplina. Pastas existentes e PDFs já organizados ajudam a sugerir destinos, mas propostas de nova pasta e sugestões incertas exigem revisão. A busca de pastas é limitada à pasta PDF selecionada e suas subpastas. A leitura adaptativa examina até 16 páginas selecionadas ao longo do documento; no máximo três páginas com pouco texto recebem OCR local.
 
 O desfazer restaura os arquivos da última sessão e remove apenas pastas criadas por essa sessão que estejam vazias. Pastas que já existiam e pastas com arquivos são preservadas.
 
