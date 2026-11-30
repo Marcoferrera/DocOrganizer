@@ -1,5 +1,7 @@
 # DocOrganizer
 
+> Documentação histórica. Os módulos executáveis da v1 foram removidos da árvore atual e permanecem apenas no histórico Git. Os comandos abaixo não se aplicam a este checkout.
+
 Organizador local de documentos para Windows.
 
 O DocOrganizer analisa pastas, extrai texto e metadados de documentos (PDF, DOCX, TXT, MD) e os organiza automaticamente em pastas temáticas, com **segurança** e **transparência**.
