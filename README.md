@@ -4,7 +4,7 @@ Aplicativo Windows para organizar PDFs locais por matéria ou categoria, sem env
 
 **Instalador:** a versão 2.2 ainda não possui instalador publicado. O processo de compilação está descrito abaixo.
 
-A documentação e o código da versão 1.3 permanecem em [README-v1.md](README-v1.md), mas os comandos antigos de movimentação não contam com as proteções da versão 2. Use `app_v2.py` para organizar arquivos. O histórico de desfazer da versão 1.3 não é importado para a versão 2.
+A documentação da versão 1.3 permanece em [README-v1.md](README-v1.md); os módulos executáveis antigos foram removidos da árvore atual e estão apenas no histórico Git. Os comandos antigos de movimentação não contam com as proteções da versão 2. Use `app_v2.py` para organizar arquivos. O histórico de desfazer da versão 1.3 não é importado para a versão 2.
 
 ## Uso
 
