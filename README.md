@@ -2,9 +2,9 @@
 
 Aplicativo Windows para organizar PDFs locais por matéria ou categoria, sem enviar documentos para a internet.
 
-**Instalador:** [baixe a versão mais recente no GitHub Releases](https://github.com/Marcoferrera/DocOrganizer/releases/latest).
+**Instalador:** a versão 2.2 ainda não possui instalador publicado. O processo de compilação está descrito abaixo.
 
-A documentação e o código da versão 1.3 permanecem em [README-v1.md](README-v1.md). O histórico de desfazer da versão 1.3 não é importado para a versão 2.
+A documentação e o código da versão 1.3 permanecem em [README-v1.md](README-v1.md), mas os comandos antigos de movimentação não contam com as proteções da versão 2. Use `app_v2.py` para organizar arquivos. O histórico de desfazer da versão 1.3 não é importado para a versão 2.
 
 ## Uso
 
@@ -18,6 +18,7 @@ A documentação e o código da versão 1.3 permanecem em [README-v1.md](README-
 8. Para reverter, clique em **Desfazer última sessão**. Um PDF alterado depois da organização é preservado e sinalizado como bloqueado.
 
 O aplicativo evita sobrescrever arquivos. Quando existe um arquivo idêntico no destino, ele mantém a origem. Se há outro arquivo com o mesmo nome e conteúdo diferente, acrescenta um número ao nome. O histórico fica em `%APPDATA%\DocOrganizer\history_v2.db`.
+Se um arquivo mudar depois da análise, a operação é bloqueada e registrada como falha; analise novamente para atualizar a proposta.
 
 ## Classificação
 

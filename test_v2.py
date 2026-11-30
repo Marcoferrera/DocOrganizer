@@ -1,10 +1,11 @@
 import tempfile
 import unittest
+import sqlite3
 from pathlib import Path
 
 from reportlab.pdfgen import canvas
 
-from engine_v2 import Proposal, analyze, execute, extract_pdf, last_undoable, undo_last
+from engine_v2 import Proposal, analyze, execute, extract_pdf, last_undoable, stability_token, undo_last
 from subject_classifier import classify, classify_kind
 
 
@@ -90,7 +91,7 @@ class DocOrganizerV2Tests(unittest.TestCase):
             source.write_bytes(b"first")
             existing = root / "Matemática" / "aula.pdf"
             existing.write_bytes(b"another")
-            proposal = Proposal(source, "Matemática", "", "", "", "aula.pdf", "aula.pdf", "", False)
+            proposal = Proposal(source, "Matemática", "", "", "", "aula.pdf", "aula.pdf", "", False, identity=stability_token(source))
             db = root / "history.db"
             outcome = execute(root, [proposal], db)
             self.assertEqual(outcome["moved"], 1)
@@ -102,6 +103,32 @@ class DocOrganizerV2Tests(unittest.TestCase):
             self.assertEqual(undone["blocked"], 1)
             self.assertFalse(source.exists())
             self.assertEqual(moved.read_bytes(), b"edited")
+
+    def test_change_after_analysis_is_blocked_and_logged(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "Matemática").mkdir()
+            source = root / "aula.pdf"
+            source.write_bytes(b"first")
+            proposal = Proposal(source, "Matemática", "", "", "", source.name, source.name, "", False,
+                                identity=stability_token(source))
+            source.write_bytes(b"changed")
+            db = root / "history.db"
+            outcome = execute(root, [proposal], db)
+            self.assertEqual((outcome["moved"], outcome["failed"]), (0, 1))
+            self.assertEqual(source.read_bytes(), b"changed")
+            self.assertFalse((root / "Matemática" / source.name).exists())
+            with sqlite3.connect(db) as connection:
+                self.assertEqual(connection.execute("SELECT status FROM moves").fetchone()[0], "FAILED")
+
+    def test_unanalyzed_proposal_cannot_move(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "aula.pdf"
+            source.write_bytes(b"original")
+            proposal = Proposal(source, "Matemática", "", "", "", source.name, source.name, "", False)
+            self.assertEqual(execute(root, [proposal], root / "history.db")["failed"], 1)
+            self.assertTrue(source.exists())
 
 
 if __name__ == "__main__":
