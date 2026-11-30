@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from reportlab.pdfgen import canvas
@@ -118,7 +119,7 @@ class DocOrganizerV2Tests(unittest.TestCase):
             self.assertEqual((outcome["moved"], outcome["failed"]), (0, 1))
             self.assertEqual(source.read_bytes(), b"changed")
             self.assertFalse((root / "Matemática" / source.name).exists())
-            with sqlite3.connect(db) as connection:
+            with closing(sqlite3.connect(db)) as connection:
                 self.assertEqual(connection.execute("SELECT status FROM moves").fetchone()[0], "FAILED")
 
     def test_unanalyzed_proposal_cannot_move(self):
