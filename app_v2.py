@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sys
 import queue
+import subprocess
 import threading
 import tkinter as tk
 from pathlib import Path
@@ -36,6 +37,9 @@ class App:
         self.root.after(100, self._poll)
 
     def _build(self):
+        menu = tk.Menu(self.root)
+        menu.add_command(label="Revisar livro (piloto PRO)", command=self._preview_book)
+        self.root.config(menu=menu)
         frame = ttk.Frame(self.root, padding=12)
         frame.pack(fill="both", expand=True)
         frame.columnconfigure(1, weight=1)
@@ -100,6 +104,14 @@ class App:
         self.progress = ttk.Progressbar(frame, mode="determinate")
         self.progress.grid(row=7, column=0, columnspan=3, sticky="ew", pady=8)
         ttk.Label(frame, textvariable=self.status).grid(row=8, column=0, columnspan=3, sticky="w")
+
+    def _preview_book(self):
+        path = filedialog.askopenfilename(filetypes=[("PDF", "*.pdf")])
+        if path:
+            command = [sys.executable]
+            if not getattr(sys, "frozen", False):
+                command.append(str(Path(__file__).resolve()))
+            subprocess.Popen([*command, "--book-preview", path])
 
     def _change_scope(self):
         self.proposals.clear()
@@ -333,4 +345,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:2] == ["--book-preview"]:
+        from book_preview import main as preview_main
+        del sys.argv[1]
+        preview_main()
+    else:
+        main()
