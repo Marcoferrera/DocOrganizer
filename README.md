@@ -8,6 +8,13 @@ A documentação da versão 1.3 permanece em [README-v1.md](README-v1.md); os m�
 
 ## Uso
 
+Veja a [apresentação visual da proposta PRO](docs/DocOrganizer-PRO.pdf).
+O menu **Revisar livro (piloto PRO)** abre uma janela somente de leitura.
+Ela procura candidatos a título e tema nas primeiras 16 páginas, permite até três
+leituras por OCR e exibe a página que sustenta o título ou, na ausência dela, o tema.
+Os resultados são sugestões para conferência. Para abrir diretamente pelo terminal,
+execute `python book_preview.py`.
+
 1. Instale e abra o DocOrganizer 2.
 2. Selecione a pasta que contém os PDFs. O aplicativo também lê as subpastas e pode sugerir correções para arquivos já organizados.
 3. Clique em **Analisar**. O texto nativo é lido; páginas sem texto podem passar pelo OCR local em português.
