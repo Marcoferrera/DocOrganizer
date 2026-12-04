@@ -33,6 +33,7 @@ def baseline(root: Path, *, scope: str = "inbox", ocr: bool = False,
     rows = []
     for proposal in analyze(root, use_ocr=ocr, scope=scope):
         decision = ("AUTO" if proposal.action == "MOVE" and not proposal.needs_review
+                    else "KEEP" if proposal.action == "KEEP" and not proposal.needs_review
                     else "REVIEW" if proposal.subject else "DEFER")
         relative = proposal.source.relative_to(root).as_posix()
         row = {
@@ -57,7 +58,7 @@ def baseline(root: Path, *, scope: str = "inbox", ocr: bool = False,
         "scope": scope,
         "ocr": ocr,
         "total": len(rows),
-        "decisions": {key: counts[key] for key in ("AUTO", "REVIEW", "DEFER")},
+        "decisions": {key: counts[key] for key in ("AUTO", "KEEP", "REVIEW", "DEFER")},
         "labeled_auto": len(verified_auto),
         "auto_errors": sum(not row["correct"] for row in verified_auto),
         "documents": rows,
