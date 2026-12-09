@@ -279,20 +279,21 @@ class App:
         ttk.Label(body, text="Nome do arquivo:").pack(anchor="w", pady=(8, 0))
         filename = tk.StringVar(value=proposal.proposed_name)
         ttk.Entry(body, textvariable=filename).pack(fill="x")
-        def approve():
+        def approve(keep_name=False):
             name = subject.get().strip()
             if not name:
                 messagebox.showerror("Pasta necessária", "Escolha ou digite uma pasta.", parent=dialog)
                 return
             try:
-                clean = safe_name(Path(filename.get().strip()).stem)
-                if clean != filename.get().strip():
+                clean = proposal.source.name if keep_name else safe_name(Path(filename.get().strip()).stem)
+                if not keep_name and clean != filename.get().strip():
                     raise ValueError("Nome de PDF inválido")
                 _destination(root, name, clean)
             except ValueError as error:
                 messagebox.showerror("Destino inválido", str(error), parent=dialog)
                 return
             proposal.subject = name
+            proposal.keep_original_name = keep_name
             proposal.proposed_name = clean
             proposal.needs_review = False
             proposal.new_folder = not (root / name).is_dir()
@@ -301,7 +302,8 @@ class App:
             dialog.destroy()
         buttons = ttk.Frame(body)
         buttons.pack(anchor="w", pady=15)
-        ttk.Button(buttons, text="Aprovar destino", command=approve).pack(side="left", padx=3)
+        ttk.Button(buttons, text="Aprovar pasta e manter nome original", command=lambda: approve(True)).pack(side="left", padx=3)
+        ttk.Button(buttons, text="Aprovar pasta e nome exibido", command=approve).pack(side="left", padx=3)
         ttk.Button(buttons, text="Manter onde está", command=lambda: self._keep(proposal, dialog)).pack(side="left", padx=3)
 
     def _keep(self, proposal: Proposal, dialog: tk.Toplevel):

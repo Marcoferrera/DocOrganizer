@@ -114,6 +114,7 @@ class Proposal:
     kind: str = "Indefinido"
     new_folder: bool = False
     identity: tuple[int, int, str] | None = None
+    keep_original_name: bool = False
 
 
 def analyze(root: Path, use_ocr: bool = True, progress: Callable[[int, int], None] | None = None,
@@ -290,11 +291,17 @@ def execute(root: Path, proposals: list[Proposal], db_path: Path = DB_PATH, prog
                 source_hash = sha256(source)
                 if stability_token(source) != proposal.identity:
                     raise RuntimeError("Arquivo mudou durante a preparação; analise novamente")
-                target = _destination(root, proposal.subject, proposal.proposed_name)
+                filename = source.name if proposal.keep_original_name else proposal.proposed_name
+                target = _destination(root, proposal.subject, filename)
                 if source.resolve() == target.resolve():
                     counts["skipped"] += 1
                     continue
-                target = _unique_destination(target, source_hash)
+                if proposal.keep_original_name and target.exists() and sha256(target) != source_hash:
+                    raise ValueError("Nome original ocupado no destino. Escolha outra pasta ou aprove outro nome.")
+                if not proposal.keep_original_name:
+                    target = _unique_destination(target, source_hash)
+                elif target.exists():
+                    target = None
                 if target is None:
                     counts["skipped"] += 1
                     continue
