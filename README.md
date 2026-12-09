@@ -8,6 +8,12 @@ A documentação da versão 1.3 permanece em [README-v1.md](README-v1.md); os m�
 
 ## Uso
 
+Em **Revisar selecionado**, use **Conferir título e página** para ver a evidência
+e trazer o título ao campo de nome. **Aprovar nome e decidir pasta depois** salva
+essa escolha no histórico local. Para retomá-la após reabrir, analise a mesma
+pasta e abra o item **PASTA PENDENTE**. Escolha o destino e aprove a pasta e o
+nome exibido. A movimentação ocorre na confirmação final do lote.
+
 Veja a [apresentação visual da proposta PRO](docs/DocOrganizer-PRO.pdf).
 O menu **Revisar livro (piloto PRO)** abre uma janela somente de leitura.
 Ela procura candidatos a título e tema nas primeiras 16 páginas, permite até três
