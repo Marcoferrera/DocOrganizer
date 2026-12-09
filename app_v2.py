@@ -7,12 +7,14 @@ import sys
 import queue
 import subprocess
 import threading
+import sqlite3
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from engine_v2 import Proposal, _destination, analyze, available_ocr, execute, last_undoable, safe_name, undo_last
 from subject_classifier import subject_names
+from engine_v2 import defer_folder, discard_title, restore_titles, sha256
 
 
 class App:
@@ -206,8 +208,9 @@ class App:
         self._busy(True)
         self.status.set("Lendo PDFs...")
         scope = self.scope.get()
+        use_ocr = self.ocr.get()
         def work():
-            return analyze(path, self.ocr.get(), lambda i, n: self.events.put(("progress", (i, n))), lambda: self.cancelled, scope)
+            return restore_titles(analyze(path, use_ocr, lambda i, n: self.events.put(("progress", (i, n))), lambda: self.cancelled, scope))
         threading.Thread(target=self._worker, args=(work,), daemon=True).start()
 
     def _refresh(self):
@@ -218,7 +221,9 @@ class App:
             decision = "PENDENTE" if proposal.needs_review and proposal.action == "KEEP" else "MOVER" if proposal.action == "MOVE" else "MANTER"
             if query and query not in " ".join((proposal.source.name, proposal.current_folder, proposal.subject, proposal.alternative, proposal.proposed_name, proposal.warning)).casefold():
                 continue
-            if selected_filter == "Pendentes" and decision != "PENDENTE":
+            if proposal.folder_pending:
+                decision = "PASTA PENDENTE"
+            if selected_filter == "Pendentes" and decision not in {"PENDENTE", "PASTA PENDENTE"}:
                 continue
             if selected_filter == "Sugeridos" and decision != "MOVER":
                 continue
@@ -251,7 +256,7 @@ class App:
             return
         dialog = tk.Toplevel(self.root)
         dialog.title(f"Revisar {proposal.source.name}")
-        dialog.geometry("800x630")
+        dialog.geometry("850x720")
         dialog.transient(self.root)
         dialog.grab_set()
         body = ttk.Frame(dialog, padding=14)
@@ -279,6 +284,82 @@ class App:
         ttk.Label(body, text="Nome do arquivo:").pack(anchor="w", pady=(8, 0))
         filename = tk.StringVar(value=proposal.proposed_name)
         ttk.Entry(body, textvariable=filename).pack(fill="x")
+        evidence = tk.StringVar(value=proposal.title_evidence)
+        candidate = proposal.proposed_name
+        evidence_hash = proposal.draft_hash
+        ttk.Label(body, textvariable=evidence, wraplength=740).pack(anchor="w")
+        def inspect_title():
+            from book_preview import inspect_book
+            from PIL import ImageTk
+            view = tk.Toplevel(dialog)
+            view.title("Conferir título e página")
+            view.transient(dialog)
+            view.grab_set()
+            view.protocol("WM_DELETE_WINDOW", lambda: None)
+            info = ttk.Label(view, text="Buscando título nas páginas do PDF…")
+            info.pack(padx=10, pady=8)
+            result = queue.Queue()
+            use_ocr = self.ocr.get()
+            def read():
+                try:
+                    before = sha256(proposal.source)
+                    data = inspect_book(proposal.source, use_ocr)
+                    if before != sha256(proposal.source):
+                        raise ValueError("Arquivo alterado durante a leitura.")
+                    result.put((data, before))
+                except Exception as exc:
+                    result.put(exc)
+            def display():
+                nonlocal candidate
+                try:
+                    data = result.get_nowait()
+                except queue.Empty:
+                    view.after(100, display)
+                    return
+                view.protocol("WM_DELETE_WINDOW", view.destroy)
+                if isinstance(data, Exception):
+                    info.config(text=str(data))
+                    return
+                findings, inspected_hash = data
+                title, _, page, frame, note = findings
+                photo = ImageTk.PhotoImage(frame)
+                label = ttk.Label(view, image=photo)
+                label.image = photo
+                label.pack()
+                if title:
+                    reason = title.source + (f" · página {title.page}" if title.page else "")
+                    info.config(text=f"{title.text} — {reason}")
+                    def use():
+                        nonlocal candidate, evidence_hash
+                        try:
+                            candidate = safe_name(title.text)
+                        except ValueError as error:
+                            messagebox.showerror("Título inválido", str(error), parent=view)
+                            return
+                        filename.set(candidate)
+                        evidence_hash = inspected_hash
+                        evidence.set(reason)
+                        view.destroy()
+                    ttk.Button(view, text="Usar este título", command=use).pack()
+                else:
+                    info.config(text=f"Título pendente. Prévia da página {page}. {note}")
+                ttk.Button(view, text="Voltar", command=view.destroy).pack()
+            threading.Thread(target=read, daemon=True).start()
+            display()
+        def save_name():
+            try:
+                value = filename.get().strip()
+                reason = evidence.get() if value == candidate and evidence.get() else "Conferido na revisão"
+                defer_folder(proposal, value, reason, evidence_hash=evidence_hash)
+            except (ValueError, RuntimeError, OSError, sqlite3.Error) as error:
+                messagebox.showerror("Nome pendente", str(error), parent=dialog)
+                return
+            self._refresh()
+            dialog.destroy()
+        title_buttons = ttk.Frame(body)
+        title_buttons.pack(anchor="w")
+        ttk.Button(title_buttons, text="Conferir título e página", command=inspect_title).pack(side="left")
+        ttk.Button(title_buttons, text="Aprovar nome e decidir pasta depois", command=save_name).pack(side="left")
         def approve(keep_name=False):
             name = subject.get().strip()
             if not name:
@@ -292,6 +373,9 @@ class App:
             except ValueError as error:
                 messagebox.showerror("Destino inválido", str(error), parent=dialog)
                 return
+            if proposal.folder_pending and (keep_name or proposal.source == root / name / clean):
+                discard_title(proposal)
+            proposal.folder_pending = False
             proposal.subject = name
             proposal.keep_original_name = keep_name
             proposal.proposed_name = clean
@@ -307,6 +391,7 @@ class App:
         ttk.Button(buttons, text="Manter onde está", command=lambda: self._keep(proposal, dialog)).pack(side="left", padx=3)
 
     def _keep(self, proposal: Proposal, dialog: tk.Toplevel):
+        discard_title(proposal)
         proposal.action = "KEEP"
         proposal.needs_review = False
         self._refresh()

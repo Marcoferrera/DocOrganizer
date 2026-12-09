@@ -115,6 +115,9 @@ class Proposal:
     new_folder: bool = False
     identity: tuple[int, int, str] | None = None
     keep_original_name: bool = False
+    folder_pending: bool = False
+    draft_hash: str = ""
+    title_evidence: str = ""
 
 
 def analyze(root: Path, use_ocr: bool = True, progress: Callable[[int, int], None] | None = None,
@@ -209,6 +212,7 @@ def _connection(db_path: Path = DB_PATH) -> sqlite3.Connection:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(db_path)
     connection.row_factory = sqlite3.Row
+    connection.execute("CREATE TABLE IF NOT EXISTS pending_titles (source TEXT PRIMARY KEY, filename TEXT NOT NULL, digest TEXT NOT NULL, mtime_ns INTEGER NOT NULL, evidence TEXT NOT NULL)")
     connection.execute("CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, started TEXT NOT NULL, status TEXT NOT NULL)")
     connection.execute("CREATE TABLE IF NOT EXISTS moves (id INTEGER PRIMARY KEY, session_id TEXT NOT NULL, source TEXT NOT NULL, destination TEXT NOT NULL, hash TEXT NOT NULL, status TEXT NOT NULL)")
     connection.execute("CREATE TABLE IF NOT EXISTS created_dirs (session_id TEXT NOT NULL, path TEXT NOT NULL, PRIMARY KEY (session_id, path))")
@@ -220,6 +224,47 @@ def _connection(db_path: Path = DB_PATH) -> sqlite3.Connection:
             connection.execute("UPDATE moves SET status='MOVED' WHERE id=?", (row["id"],))
     connection.commit()
     return connection
+
+
+def defer_folder(p: Proposal, filename: str, evidence: str, db_path: Path = DB_PATH,
+                 evidence_hash: str = "") -> None:
+    if safe_name(Path(filename).stem) != filename or Path(filename).name != filename:
+        raise ValueError("Nome de PDF inválido")
+    if not p.identity or stability_token(p.source) != p.identity:
+        raise ValueError("Arquivo alterado. Analise novamente.")
+    digest = sha256(p.source)
+    if (evidence_hash and evidence_hash != digest) or stability_token(p.source) != p.identity:
+        raise ValueError("Arquivo alterado. Analise novamente.")
+    with closing(_connection(db_path)) as db:
+        db.execute("INSERT OR REPLACE INTO pending_titles VALUES (?, ?, ?, ?, ?)",
+                   (str(p.source), filename, digest, p.identity[1], evidence))
+        db.commit()
+    p.proposed_name, p.title_evidence, p.draft_hash = filename, evidence, digest
+    p.folder_pending, p.needs_review, p.action, p.keep_original_name = True, True, "KEEP", False
+
+
+def restore_titles(proposals: list[Proposal], db_path: Path = DB_PATH) -> list[Proposal]:
+    if not db_path.exists():
+        return proposals
+    with closing(_connection(db_path)) as db:
+        for p in proposals:
+            row = db.execute("SELECT * FROM pending_titles WHERE source=?", (str(p.source),)).fetchone()
+            if row is None:
+                continue
+            p.folder_pending, p.needs_review, p.action = True, True, "KEEP"
+            if p.identity and p.identity[1] == row["mtime_ns"] and sha256(p.source) == row["digest"]:
+                p.proposed_name, p.title_evidence, p.draft_hash = row["filename"], row["evidence"], row["digest"]
+            else:
+                p.warning = "PDF alterado. Confira o nome novamente. " + p.warning
+    return proposals
+
+
+def discard_title(p: Proposal, db_path: Path = DB_PATH) -> None:
+    if p.folder_pending or p.draft_hash:
+        with closing(_connection(db_path)) as db:
+            db.execute("DELETE FROM pending_titles WHERE source=?", (str(p.source),))
+            db.commit()
+    p.folder_pending, p.draft_hash, p.title_evidence = False, "", ""
 
 
 def _destination(root: Path, subject: str, filename: str) -> Path:
@@ -272,7 +317,7 @@ def _safe_copy_then_delete(source: Path, destination: Path, expected_hash: str) 
 
 def execute(root: Path, proposals: list[Proposal], db_path: Path = DB_PATH, progress: Callable[[int, int], None] | None = None, cancel: Callable[[], bool] | None = None) -> dict:
     root = root.resolve(strict=True)
-    approved = [p for p in proposals if p.action == "MOVE" and p.subject and not p.needs_review]
+    approved = [p for p in proposals if p.action == "MOVE" and p.subject and not p.needs_review and not p.folder_pending]
     session_id = uuid.uuid4().hex
     counts = {"moved": 0, "skipped": 0, "failed": 0}
     errors = []
@@ -289,6 +334,8 @@ def execute(root: Path, proposals: list[Proposal], db_path: Path = DB_PATH, prog
                 if proposal.identity is None or stability_token(source) != proposal.identity:
                     raise RuntimeError("Arquivo mudou desde a análise; analise novamente")
                 source_hash = sha256(source)
+                if proposal.draft_hash and proposal.draft_hash != source_hash:
+                    raise ValueError("Arquivo mudou após a aprovação do nome.")
                 if stability_token(source) != proposal.identity:
                     raise RuntimeError("Arquivo mudou durante a preparação; analise novamente")
                 filename = source.name if proposal.keep_original_name else proposal.proposed_name
@@ -296,9 +343,10 @@ def execute(root: Path, proposals: list[Proposal], db_path: Path = DB_PATH, prog
                 if source.resolve() == target.resolve():
                     counts["skipped"] += 1
                     continue
-                if proposal.keep_original_name and target.exists() and sha256(target) != source_hash:
-                    raise ValueError("Nome original ocupado no destino. Escolha outra pasta ou aprove outro nome.")
-                if not proposal.keep_original_name:
+                exact_name = proposal.keep_original_name or bool(proposal.draft_hash)
+                if exact_name and target.exists() and sha256(target) != source_hash:
+                    raise ValueError("Nome ocupado no destino. Escolha outra pasta ou aprove outro nome.")
+                if not exact_name:
                     target = _unique_destination(target, source_hash)
                 elif target.exists():
                     target = None
@@ -316,6 +364,7 @@ def execute(root: Path, proposals: list[Proposal], db_path: Path = DB_PATH, prog
                 for directory in absent_dirs:
                     db.execute("INSERT OR IGNORE INTO created_dirs VALUES (?, ?)", (session_id, str(directory)))
                 db.execute("UPDATE moves SET status='MOVED' WHERE id=?", (cursor.lastrowid,))
+                db.execute("DELETE FROM pending_titles WHERE source=?", (str(source),))
                 db.commit()
                 counts["moved"] += 1
             except Exception as error:
