@@ -12,9 +12,45 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from engine_v2 import Proposal, _destination, analyze, available_ocr, execute, last_undoable, safe_name, undo_last
+from engine_v2 import Proposal, _destination, analyze, available_ocr, execute, preview_undo, safe_name, undo_last
 from subject_classifier import subject_names
 from engine_v2 import defer_folder, discard_title, restore_titles, sha256
+
+
+class UndoPreviewDialog(simpledialog.Dialog):
+    def __init__(self, parent, plan):
+        self.plan = plan
+        super().__init__(parent, "Conferir arquivos para desfazer")
+
+    def body(self, frame):
+        ttk.Label(frame, text=f"Pasta selecionada: {self.plan.root}", wraplength=660).pack(anchor="w", padx=8, pady=(8, 3))
+        ttk.Label(frame, text=f"{len(self.plan.moves)} PDF(s) nesta sessão. Arquivos alterados ou com origem ocupada não serão restaurados.",
+                  wraplength=660).pack(anchor="w", padx=8, pady=(0, 8))
+        listing = ttk.Frame(frame)
+        listing.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+        bar = ttk.Scrollbar(listing, orient="vertical")
+        bar.pack(side="right", fill="y")
+        details = tk.Text(listing, width=78, height=12, wrap="char", yscrollcommand=bar.set)
+        details.pack(side="left", fill="both", expand=True)
+        bar.config(command=details.yview)
+        for move in self.plan.moves:
+            current = move.current.relative_to(self.plan.root)
+            original = move.original.relative_to(self.plan.root)
+            details.insert("end", f"De: {current}\nPara: {original}\n\n")
+        details.configure(state="disabled")
+        return details
+
+    def buttonbox(self):
+        box = ttk.Frame(self)
+        ttk.Button(box, text="Restaurar estes PDFs", command=self.ok).pack(side="left", padx=6, pady=6)
+        cancel = ttk.Button(box, text="Cancelar", command=self.cancel)
+        cancel.pack(side="left", padx=6, pady=6)
+        self.bind("<Escape>", self.cancel)
+        box.pack()
+        return cancel
+
+    def apply(self):
+        self.result = True
 
 
 class App:
@@ -416,13 +452,21 @@ class App:
         threading.Thread(target=self._worker, args=(work,), daemon=True).start()
 
     def _undo(self):
-        if not last_undoable():
-            messagebox.showinfo("Nada para desfazer", "Não há sessão com arquivos movidos para restaurar.")
+        root = self._root_path()
+        if not root:
             return
-        if not messagebox.askyesno("Desfazer sessão", "Restaurar os arquivos da última sessão aos locais originais? Arquivos alterados serão preservados e sinalizados."):
+        try:
+            plan = preview_undo(root)
+        except (OSError, RuntimeError, sqlite3.Error) as error:
+            messagebox.showerror("Não foi possível conferir a sessão", str(error))
+            return
+        if not plan:
+            messagebox.showinfo("Nada para desfazer", "Não há sessão que possa ser restaurada inteiramente dentro da pasta selecionada.")
+            return
+        if not UndoPreviewDialog(self.root, plan).result:
             return
         self._busy(True)
-        threading.Thread(target=self._worker, args=(undo_last,), daemon=True).start()
+        threading.Thread(target=self._worker, args=(lambda: undo_last(plan=plan),), daemon=True).start()
 
 
 def main():

@@ -381,27 +381,74 @@ def execute(root: Path, proposals: list[Proposal], db_path: Path = DB_PATH, prog
     return {"session_id": session_id, **counts, "status": status, "errors": errors}
 
 
+@dataclass(frozen=True)
+class UndoMove:
+    id: int
+    original: Path
+    current: Path
+    digest: str
+
+
+@dataclass(frozen=True)
+class UndoPlan:
+    root: Path
+    session_id: str
+    moves: tuple[UndoMove, ...]
+
+
+def _undo_path_in_root(path: Path, root: Path) -> bool:
+    try:
+        return path.is_absolute() and path.is_relative_to(root) and path.resolve().is_relative_to(root)
+    except (OSError, RuntimeError):
+        return False
+
+
+def _undo_moves(db: sqlite3.Connection, session_id: str) -> tuple[UndoMove, ...]:
+    rows = db.execute(
+        "SELECT id, source, destination, hash FROM moves "
+        "WHERE session_id=? AND status='MOVED' ORDER BY id DESC", (session_id,))
+    return tuple(UndoMove(row["id"], Path(row["source"]), Path(row["destination"]), row["hash"]) for row in rows)
+
+
+def preview_undo(root: Path, db_path: Path = DB_PATH) -> UndoPlan | None:
+    root = root.resolve(strict=True)
+    with closing(_connection(db_path)) as db:
+        sessions = db.execute(
+            "SELECT s.id FROM sessions s WHERE EXISTS ("
+            "SELECT 1 FROM moves m WHERE m.session_id=s.id AND m.status='MOVED') "
+            "ORDER BY s.started DESC, s.rowid DESC")
+        for row in sessions:
+            moves = _undo_moves(db, row["id"])
+            if moves and all(_undo_path_in_root(p, root) for m in moves for p in (m.original, m.current)):
+                return UndoPlan(root, row["id"], moves)
+    return None
+
+
 def last_undoable(db_path: Path = DB_PATH) -> str | None:
     with closing(_connection(db_path)) as db:
         row = db.execute("SELECT s.id FROM sessions s JOIN moves m ON m.session_id=s.id AND m.status='MOVED' GROUP BY s.id ORDER BY s.started DESC LIMIT 1").fetchone()
         return row[0] if row else None
 
 
-def undo_last(db_path: Path = DB_PATH) -> dict:
-    session_id = last_undoable(db_path)
+def undo_last(db_path: Path = DB_PATH, *, plan: UndoPlan | None = None) -> dict:
+    session_id = plan.session_id if plan is not None else last_undoable(db_path)
     if not session_id:
         return {"restored": 0, "blocked": 0, "session_id": None}
     restored = blocked = 0
     errors = []
     with closing(_connection(db_path)) as db:
-        items = db.execute("SELECT * FROM moves WHERE session_id=? AND status='MOVED' ORDER BY id DESC", (session_id,)).fetchall()
+        items = _undo_moves(db, session_id)
+        if plan is not None and (not items or items != plan.moves or not plan.root.is_dir()):
+            raise RuntimeError("A sessão mudou desde a conferência. Abra Desfazer novamente.")
         for item in items:
-            source, destination = Path(item["source"]), Path(item["destination"])
+            source, destination = item.original, item.current
             try:
-                if not destination.is_file() or source.exists() or sha256(destination) != item["hash"]:
+                if plan is not None and not all(_undo_path_in_root(p, plan.root) for p in (source, destination)):
+                    raise RuntimeError("Caminho fora da pasta conferida")
+                if not destination.is_file() or source.exists() or sha256(destination) != item.digest:
                     raise RuntimeError("Arquivo ausente, alterado ou origem ocupada")
-                _safe_copy_then_delete(destination, source, item["hash"])
-                db.execute("UPDATE moves SET status='UNDONE' WHERE id=?", (item["id"],))
+                _safe_copy_then_delete(destination, source, item.digest)
+                db.execute("UPDATE moves SET status='UNDONE' WHERE id=?", (item.id,))
                 db.commit()
                 restored += 1
             except Exception as error:
@@ -409,7 +456,9 @@ def undo_last(db_path: Path = DB_PATH) -> dict:
                 errors.append(f"{destination.name}: {error}")
         for row in db.execute("SELECT path FROM created_dirs WHERE session_id=? ORDER BY LENGTH(path) DESC", (session_id,)).fetchall():
             try:
-                Path(row["path"]).rmdir()  # Removes only empty folders made by this session.
+                path = Path(row["path"])
+                if plan is None or (path != plan.root and _undo_path_in_root(path, plan.root)):
+                    path.rmdir()  # Removes only empty folders made by this session.
             except OSError:
                 pass
         db.execute("UPDATE sessions SET status=? WHERE id=?", ("UNDO_PARTIAL" if blocked else "UNDONE", session_id))
