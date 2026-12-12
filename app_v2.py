@@ -3,470 +3,534 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 import queue
 import subprocess
 import threading
-import sqlite3
 import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
 from pathlib import Path
-from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from engine_v2 import Proposal, _destination, analyze, available_ocr, execute, preview_undo, safe_name, undo_last
-from subject_classifier import subject_names
-from engine_v2 import defer_folder, discard_title, restore_titles, sha256
+from PIL import ImageTk
 
-
-class UndoPreviewDialog(simpledialog.Dialog):
-    def __init__(self, parent, plan):
-        self.plan = plan
-        super().__init__(parent, "Conferir arquivos para desfazer")
-
-    def body(self, frame):
-        ttk.Label(frame, text=f"Pasta selecionada: {self.plan.root}", wraplength=660).pack(anchor="w", padx=8, pady=(8, 3))
-        ttk.Label(frame, text=f"{len(self.plan.moves)} PDF(s) nesta sessão. Arquivos alterados ou com origem ocupada não serão restaurados.",
-                  wraplength=660).pack(anchor="w", padx=8, pady=(0, 8))
-        listing = ttk.Frame(frame)
-        listing.pack(fill="both", expand=True, padx=8, pady=(0, 8))
-        bar = ttk.Scrollbar(listing, orient="vertical")
-        bar.pack(side="right", fill="y")
-        details = tk.Text(listing, width=78, height=12, wrap="char", yscrollcommand=bar.set)
-        details.pack(side="left", fill="both", expand=True)
-        bar.config(command=details.yview)
-        for move in self.plan.moves:
-            current = move.current.relative_to(self.plan.root)
-            original = move.original.relative_to(self.plan.root)
-            details.insert("end", f"De: {current}\nPara: {original}\n\n")
-        details.configure(state="disabled")
-        return details
-
-    def buttonbox(self):
-        box = ttk.Frame(self)
-        ttk.Button(box, text="Restaurar estes PDFs", command=self.ok).pack(side="left", padx=6, pady=6)
-        cancel = ttk.Button(box, text="Cancelar", command=self.cancel)
-        cancel.pack(side="left", padx=6, pady=6)
-        self.bind("<Escape>", self.cancel)
-        box.pack()
-        return cancel
-
-    def apply(self):
-        self.result = True
+from engine_v2 import available_ocr
+from review_plan import save_plan, scan
 
 
 class App:
     def __init__(self, root: tk.Tk):
         self.root = root
         root.title("DocOrganizer 2 — Organização de PDFs")
-        root.geometry("1320x800")
+        root.geometry(f"{min(1280, root.winfo_screenwidth()-30)}x{min(780, root.winfo_screenheight()-85)}")
         icon = (Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "assets" / "docorganizer.ico")
-        if icon.exists():
+        if os.name == "nt" and icon.exists():
             root.iconbitmap(str(icon))
         self.folder = tk.StringVar(value=str(Path.home() / "Desktop" / "PDF") if (Path.home() / "Desktop" / "PDF").is_dir() else "")
         self.ocr = tk.BooleanVar(value=True)
-        self.scope = tk.StringVar(value="inbox")
+        self.scope = tk.StringVar(value="all")
         self.search = tk.StringVar()
         self.filter = tk.StringVar(value="Todos")
         self.status = tk.StringVar(value="Selecione a pasta e clique em Analisar.")
         self.events = queue.Queue()
-        self.proposals: list[Proposal] = []
+        self.items = []
+        self.folders = []
+        self.current = None
+        self.drafts = {}
+        self.destination = tk.StringVar()
+        self.filename = tk.StringVar()
+        self.dirty = False
         self.cancelled = False
+        self.saving = False
         self.running = False
         self._build()
-        self.root.after(100, self._poll)
+        self.poll_id = self.root.after(100, self._poll)
 
     def _build(self):
-        menu = tk.Menu(self.root)
-        menu.add_command(label="Revisar livro (piloto PRO)", command=self._preview_book)
-        self.root.config(menu=menu)
-        frame = ttk.Frame(self.root, padding=12)
-        frame.pack(fill="both", expand=True)
-        frame.columnconfigure(1, weight=1)
-        frame.rowconfigure(4, weight=1)
-        ttk.Label(frame, text="Pasta dos PDFs").grid(row=0, column=0, sticky="w")
-        self.folder_entry = ttk.Entry(frame, textvariable=self.folder)
-        self.folder_entry.grid(row=0, column=1, sticky="ew", padx=8)
-        self.choose_button = ttk.Button(frame, text="Escolher...", command=self._choose)
+        root = self.root
+        root.minsize(1000, 650)
+        root.configure(bg="#eef2f6")
+        root.protocol("WM_DELETE_WINDOW", self._close)
+        self.complete = False
+        self.font = "Segoe UI" if os.name == "nt" else "DejaVu Sans"
+        style = ttk.Style(root)
+        style.theme_use("clam")
+        style.configure(".", font=(self.font, 10), foreground="#17314a", background="white")
+        style.configure("TButton", padding=(10, 7), background="#edf2f7", borderwidth=0)
+        style.map("TButton", background=[("active", "#dae7f2")])
+        style.configure("Primary.TButton", background="#096b62", foreground="white",
+                        font=(self.font, 10, "bold"))
+        style.map("Primary.TButton", background=[("disabled", "#dce4ec"), ("active", "#075149")],
+                  foreground=[("disabled", "#54697c")])
+        style.configure("Treeview", rowheight=44, borderwidth=0, background="white",
+                        fieldbackground="white")
+        style.map("Treeview", background=[("selected", "#d5f2ed")],
+                  foreground=[("selected", "#074f49")])
+        style.configure("Treeview.Heading", font=(self.font, 9, "bold"), padding=(5, 9),
+                        background="#edf2f7", foreground="#42566b", relief="flat")
+        style.configure("TEntry", padding=7)
+        style.configure("TCombobox", padding=6)
+        style.configure("Horizontal.TProgressbar", background="#139985", troughcolor="#dce5ee",
+                        borderwidth=0, thickness=4)
+        header = tk.Frame(root, bg="#132c43", padx=22, pady=13)
+        header.pack(fill="x")
+        logo = tk.Canvas(header, width=36, height=32, bg="#132c43", highlightthickness=0)
+        logo.pack(side="left")
+        logo.create_polygon(1, 4, 13, 4, 18, 9, 33, 9, 33, 28, 1, 28, fill="#65d9bf")
+        logo.create_rectangle(6, 12, 29, 24, fill="white", outline="")
+        logo.create_polygon(1, 16, 36, 16, 32, 29, 1, 29, fill="#16ac98")
+        tk.Label(header, text="DocOrganizer", font=(self.font, 16, "bold"),
+                 bg="#132c43", fg="white").pack(side="left", padx=10)
+        tk.Label(header, text="Revisão de PDFs", bg="#132c43",
+                 fg="#bdd1e2", font=(self.font, 10)).pack(side="left", padx=10)
+        tk.Label(header, text="Somente sugestões  ·  Arquivos preservados", bg="#132c43",
+                 fg="#82e5d0", font=(self.font, 10)).pack(side="right")
+
+        source = ttk.Frame(root, padding=(18, 12))
+        source.pack(fill="x")
+        source.columnconfigure(1, weight=1)
+        ttk.Label(source, text="Pasta", font=(self.font, 10, "bold")).grid(row=0, column=0)
+        self.folder_entry = ttk.Entry(source, textvariable=self.folder)
+        self.folder_entry.grid(row=0, column=1, sticky="ew", padx=10)
+        self.choose_button = ttk.Button(source, text="Escolher pasta", command=self._choose)
         self.choose_button.grid(row=0, column=2)
-        options = ttk.Frame(frame)
-        options.grid(row=1, column=0, columnspan=3, sticky="ew", pady=8)
-        ttk.Checkbutton(options, text="Usar OCR para páginas escaneadas", variable=self.ocr).pack(side="left")
-        self.ocr_label = ttk.Label(options, text="")
-        self.ocr_label.pack(side="left", padx=12)
-        self.inbox_radio = ttk.Radiobutton(options, text="PDFs soltos", variable=self.scope, value="inbox", command=self._change_scope)
-        self.inbox_radio.pack(side="left", padx=(20, 4))
-        self.audit_radio = ttk.Radiobutton(options, text="Auditar subpastas", variable=self.scope, value="audit", command=self._change_scope)
-        self.audit_radio.pack(side="left")
+        self.analyze_button = ttk.Button(source, text="Analisar PDFs", style="Primary.TButton", command=self._analyze)
+        self.analyze_button.grid(row=0, column=3, padx=(10, 0))
+        options = ttk.Frame(source)
+        options.grid(row=1, column=0, columnspan=4, sticky="ew", pady=(9, 0))
+        self.modes = []
+        for mode, caption in (("inbox", "PDFs soltos"), ("audit", "Só subpastas"), ("all", "Pasta inteira")):
+            button = ttk.Radiobutton(options, text=caption, variable=self.scope, value=mode, command=self._change_scope)
+            button.pack(side="left", padx=(0, 14))
+            self.modes.append(button)
         ok, _ = available_ocr()
-        self.ocr_label.config(text="OCR em português disponível" if ok else "OCR indisponível: instale Tesseract com idioma português")
-        toolbar = ttk.Frame(frame)
-        toolbar.grid(row=2, column=0, columnspan=3, sticky="ew", pady=4)
-        self.analyze_button = ttk.Button(toolbar, text="Analisar", command=self._analyze)
-        self.analyze_button.pack(side="left", padx=3)
-        self.review_button = ttk.Button(toolbar, text="Revisar selecionado", command=self._review)
-        self.review_button.pack(side="left", padx=3)
-        self.open_button = ttk.Button(toolbar, text="Abrir PDF", command=self._open_selected)
-        self.open_button.pack(side="left", padx=3)
-        self.new_folder_button = ttk.Button(toolbar, text="Criar pasta", command=self._new_folder)
-        self.new_folder_button.pack(side="left", padx=3)
-        self.execute_button = ttk.Button(toolbar, text="Organizar plano aprovado", command=self._execute)
-        self.execute_button.pack(side="left", padx=3)
-        self.undo_button = ttk.Button(toolbar, text="Desfazer última sessão", command=self._undo)
-        self.undo_button.pack(side="left", padx=3)
-        self.cancel_button = ttk.Button(toolbar, text="Cancelar", command=self._cancel, state="disabled")
-        self.cancel_button.pack(side="left", padx=3)
-        filters = ttk.Frame(frame)
-        filters.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(3, 5))
-        ttk.Label(filters, text="Buscar").pack(side="left")
-        ttk.Entry(filters, textvariable=self.search, width=42).pack(side="left", padx=(8, 16))
-        ttk.Label(filters, text="Mostrar").pack(side="left")
-        ttk.Combobox(filters, textvariable=self.filter, values=("Todos", "Pendentes", "Sugeridos", "Manter"), state="readonly", width=15).pack(side="left", padx=8)
+        self.ocr.set(ok)
+        self.ocr_button = ttk.Checkbutton(options, text="Ler digitalizações (OCR)" if ok else "OCR indisponível · instale Tesseract em português", variable=self.ocr)
+        self.ocr_button.pack(side="right")
+        self.has_ocr = ok
+
+        footer = ttk.Frame(root, padding=(18, 10))
+        footer.pack(side="bottom", fill="x")
+        self.save_button = ttk.Button(footer, style="Primary.TButton", command=self._save)
+        self.save_button.pack(side="right")
+        self.cancel_button = ttk.Button(footer, text="Cancelar", command=self._cancel)
+        ttk.Label(footer, textvariable=self.status, wraplength=510).pack(side="left", padx=14)
+        self.progress = ttk.Progressbar(footer, length=115, mode="determinate")
+
+        area = tk.Frame(root, bg="#eef2f6")
+        area.pack(fill="both", expand=True, padx=16, pady=14)
+        area.columnconfigure(0, weight=1)
+        area.rowconfigure(0, weight=1)
+        left = ttk.Frame(area, padding=12)
+        left.grid(row=0, column=0, sticky="nsew")
+        left.rowconfigure(2, weight=1)
+        left.columnconfigure(0, weight=1)
+        tools = ttk.Frame(left)
+        tools.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        ttk.Label(tools, text="Documentos", font=(self.font, 14, "bold")).pack(side="left")
+        ttk.Button(tools, text="Limpar", command=lambda: self.search.set("")).pack(side="right")
+        self.search_entry = ttk.Entry(tools, textvariable=self.search, width=18)
+        self.search_entry.pack(side="right", padx=6)
+        ttk.Label(tools, text="Buscar").pack(side="right")
+        root.bind("<Control-f>", lambda _: self.search_entry.focus_set())
+        tabs = ttk.Frame(left)
+        tabs.grid(row=1, column=0, sticky="ew", pady=(0, 10))
+        self.tabs = {}
+        for key in ("Todos", "Revisar", "Aprovados", "Manter"):
+            button = ttk.Button(tabs, width=12, command=lambda value=key: self.filter.set(value))
+            button.pack(side="left", fill="x", expand=True, padx=(0, 3))
+            self.tabs[key] = button
+        self.table = ttk.Treeview(left, columns=("file", "target", "state"), show="headings", selectmode="browse")
+        for key, title, width in (("file", "Arquivo", 180), ("target", "Pasta sugerida", 140), ("state", "Decisão", 125)):
+            self.table.heading(key, text=title, anchor="w")
+            self.table.column(key, width=width, minwidth=95, stretch=key != "state")
+        self.table.grid(row=2, column=0, sticky="nsew")
+        bar = ttk.Scrollbar(left, orient="vertical", command=self.table.yview)
+        bar.grid(row=2, column=1, sticky="ns")
+        self.table.configure(yscrollcommand=bar.set)
+        self.table.tag_configure("stripe", background="#f6f9fc")
+        self.table.tag_configure("approved", foreground="#086957")
+        self.table.tag_configure("blocked", foreground="#a64224")
+        self.table.bind("<<TreeviewSelect>>", self._details)
+        self.table.bind("<Double-1>", lambda _: self.selector.focus_set())
+        self.table.bind("<Return>", lambda _: self.selector.focus_set())
+        self.empty = ttk.Label(left, justify="center", anchor="center", foreground="#51687c",
+                               font=(self.font, 11), wraplength=365)
+        side = ttk.Frame(area, padding=14, width=410)
+        side.grid(row=0, column=1, sticky="nsew", padx=(14, 0))
+        side.grid_propagate(False)
+        side.columnconfigure(0, weight=1)
+        side.rowconfigure(1, weight=1)
+        ttk.Label(side, text="Revisar documento", font=(self.font, 14, "bold")).grid(row=0, column=0, sticky="w")
+        self.detail = tk.Text(side, wrap="word", borderwidth=0, highlightthickness=0,
+                              font=(self.font, 10), fg="#30495f", padx=0, spacing3=4, height=5, width=20)
+        self.detail.grid(row=1, column=0, sticky="nsew", pady=10)
+        detail_bar = ttk.Scrollbar(side, command=self.detail.yview)
+        detail_bar.grid(row=1, column=1, sticky="ns", pady=10)
+        self.detail.configure(yscrollcommand=detail_bar.set)
+        self.detail.tag_configure("key", foreground="#096b62", font=(self.font, 9, "bold"), spacing1=8)
+        self.open_button = ttk.Button(side, text="Abrir PDF", command=self._open_selected)
+        self.open_button.grid(row=0, column=1, sticky="e")
+        self.detail.grid_configure(columnspan=2)
+        detail_bar.grid_configure(column=2)
+        self.image = ttk.Label(side, anchor="center")
+        form = ttk.Frame(side)
+        form.grid(row=2, column=0, columnspan=3, sticky="ew")
+        form.columnconfigure(0, weight=1)
+        self.folder_label = ttk.Label(form, text="Pasta sugerida", foreground="#096b62")
+        self.folder_label.grid(row=0, column=0, sticky="w")
+        self.selector = ttk.Combobox(form, textvariable=self.destination)
+        self.selector.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(3, 7))
+        ttk.Label(form, text="Nome do PDF", foreground="#096b62").grid(row=2, column=0, sticky="w")
+        self.name_entry = ttk.Entry(form, textvariable=self.filename)
+        self.name_entry.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(3, 5))
+        self.original = ttk.Button(form, text="Nome original", command=self._original)
+        self.original.grid(row=4, column=0, sticky="ew", padx=(0, 4))
+        self.inspect = ttk.Button(form, text="Conferir título e página", command=self._inspect)
+        self.inspect.grid(row=4, column=1, sticky="ew")
+        self.title_button = ttk.Button(form, text="Usar título encontrado", command=self._use_title)
+        self.title_button.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(4, 8))
+        self.keep = ttk.Button(form, text="Manter", command=lambda: self._decide(False))
+        self.keep.grid(row=6, column=0, sticky="ew", padx=(0, 4))
+        self.approve = ttk.Button(form, text="Aprovar e avançar", style="Primary.TButton",
+                                  command=lambda: self._decide(True))
+        self.approve.grid(row=6, column=1, sticky="ew")
+        self.destination.trace_add("write", self._edit)
+        self.filename.trace_add("write", self._edit)
+        self.folder_entry.configure(state="readonly")
         self.search.trace_add("write", lambda *_: self._refresh())
         self.filter.trace_add("write", lambda *_: self._refresh())
-        columns = ("file", "kind", "current", "suggested", "alternative", "name", "action", "warning")
-        self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="browse")
-        for key, title, width in [
-            ("file", "PDF", 230), ("kind", "Tipo", 110), ("current", "Pasta atual", 125), ("suggested", "Sugestão", 180),
-            ("alternative", "Alternativa", 140), ("name", "Novo nome", 200),
-            ("action", "Decisão", 90), ("warning", "Aviso", 200),
-        ]:
-            self.table.heading(key, text=title)
-            self.table.column(key, width=width, minwidth=75)
-        self.table.grid(row=4, column=0, columnspan=3, sticky="nsew")
-        self.table.bind("<Double-1>", lambda _: self._review())
-        scrollbar = ttk.Scrollbar(frame, orient="vertical", command=self.table.yview)
-        scrollbar.grid(row=4, column=3, sticky="ns")
-        hscroll = ttk.Scrollbar(frame, orient="horizontal", command=self.table.xview)
-        hscroll.grid(row=5, column=0, columnspan=3, sticky="ew")
-        self.table.configure(yscrollcommand=scrollbar.set, xscrollcommand=hscroll.set)
-        ttk.Label(frame, text="Revise os itens marcados como PENDENTE. Nenhum arquivo será movido sem a confirmação final.").grid(row=6, column=0, columnspan=3, sticky="w", pady=(8, 0))
-        self.progress = ttk.Progressbar(frame, mode="determinate")
-        self.progress.grid(row=7, column=0, columnspan=3, sticky="ew", pady=8)
-        ttk.Label(frame, textvariable=self.status).grid(row=8, column=0, columnspan=3, sticky="w")
+        self.previous_scope = self.scope.get()
+        self._busy(False)
 
-    def _preview_book(self):
-        path = filedialog.askopenfilename(filetypes=[("PDF", "*.pdf")])
-        if path:
-            command = [sys.executable]
-            if not getattr(sys, "frozen", False):
-                command.append(str(Path(__file__).resolve()))
-            subprocess.Popen([*command, "--book-preview", path])
+    def _can_reset(self):
+        return not self.dirty or messagebox.askyesno("Descartar revisão?", "Há decisões ou edições sem salvar. Descartá-las?")
 
-    def _change_scope(self):
-        self.proposals.clear()
-        self._refresh()
-        self.status.set("Modo alterado. Clique em Analisar para gerar um novo plano.")
-
-    def _open_selected(self):
-        selected = self.table.selection()
-        if not selected:
-            messagebox.showinfo("Seleção", "Selecione um PDF na lista.")
-            return
-        source = self.proposals[int(selected[0])].source
-        try:
-            os.startfile(source)
-        except OSError as error:
-            messagebox.showerror("Não foi possível abrir o PDF", str(error))
-
-    def _root_path(self) -> Path | None:
-        path = Path(self.folder.get().strip())
-        if not path.is_dir():
-            messagebox.showerror("Pasta inválida", "Selecione uma pasta existente.")
-            return None
-        return path.resolve()
+    def _close(self):
+        if self.saving:
+            self.status.set("Aguarde a gravação do plano antes de fechar.")
+        elif self.running:
+            self._cancel()
+        elif self._can_reset():
+            self.root.after_cancel(self.poll_id)
+            self.root.destroy()
 
     def _choose(self):
-        chosen = filedialog.askdirectory(title="Escolha a pasta de PDFs")
-        if chosen:
-            self.folder.set(chosen)
-            self.proposals.clear()
-            self._refresh()
+        chosen = filedialog.askdirectory(title="Escolha a pasta dos PDFs")
+        if chosen and self._can_reset():
+            self.folder.set(str(Path(chosen).resolve()))
+            self._reset()
 
-    def _busy(self, value: bool):
+    def _change_scope(self):
+        if self.scope.get() == self.previous_scope:
+            return
+        if self._can_reset():
+            self.previous_scope = self.scope.get()
+            self._reset()
+        else:
+            self.scope.set(self.previous_scope)
+
+    def _reset(self):
+        self.items.clear()
+        self.drafts.clear()
+        self.current = None
+        self.dirty = self.complete = False
+        self.progress.configure(value=0)
+        self.search.set("")
+        self.filter.set("Todos")
+        self.status.set("Clique em Analisar PDFs para começar.")
+
+    def _busy(self, value):
         self.running = value
-        for button in (self.analyze_button, self.review_button, self.open_button, self.new_folder_button, self.execute_button, self.undo_button):
-            button.config(state="disabled" if value else "normal")
-        for widget in (self.folder_entry, self.choose_button, self.inbox_radio, self.audit_radio):
-            widget.config(state="disabled" if value else "normal")
-        self.cancel_button.config(state="normal" if value else "disabled")
+        for control in (self.choose_button, self.analyze_button, *self.modes):
+            control.configure(state="disabled" if value else "normal")
+        self.ocr_button.configure(state="disabled" if value or not self.has_ocr else "normal")
+        if value:
+            self.cancel_button.pack(side="right", padx=10)
+            self.progress.pack(side="right")
+        else:
+            self.cancel_button.pack_forget()
+            self.progress.pack_forget()
+        self._refresh()
 
     def _cancel(self):
         self.cancelled = True
-        self.status.set("Cancelando após o arquivo atual...")
+        self.status.set("Cancelando ao concluir a página atual…")
 
-    def _worker(self, task, *args):
-        try:
-            self.events.put(("result", task(*args)))
-        except Exception as error:
-            self.events.put(("error", str(error)))
+    def _analyze(self):
+        if not self.folder.get() or not Path(self.folder.get()).is_dir():
+            self._choose()
+            if not self.folder.get() or not Path(self.folder.get()).is_dir():
+                return
+        if not self._can_reset():
+            return
+        self._reset()
+        self.cancelled = False
+        self._busy(True)
+        self.status.set("Localizando PDFs…")
+        root = Path(self.folder.get()).resolve()
+        scope, ocr = self.scope.get(), self.ocr.get()
+
+        def report(name, page, total):
+            if page == 1 or page == total or page % 5 == 0:
+                self.events.put(("page", (name, page, total)))
+
+        def worker():
+            try:
+                result = scan(root, scope, ocr, lambda: self.cancelled, report)
+                self.events.put(("result", result))
+            except InterruptedError:
+                self.events.put(("cancel", None))
+            except Exception as error:
+                self.events.put(("error", str(error)))
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _poll(self):
         try:
             while True:
-                kind, value = self.events.get_nowait()
-                if kind == "progress":
-                    done, total = value
-                    self.progress.config(maximum=max(total, 1), value=done)
-                    self.status.set(f"Processados {done} de {total} PDFs...")
-                elif kind == "result":
+                event, value = self.events.get_nowait()
+                if event == "saved":
+                    self.saving = False
                     self._busy(False)
-                    if isinstance(value, list):
-                        self.proposals = value
-                        self._refresh()
-                        pending = sum(p.needs_review for p in value)
-                        self.status.set(f"Análise concluída: {len(value)} PDFs; {pending} pedem revisão. Revise o plano antes de organizar.")
-                    elif isinstance(value, dict) and "restored" in value:
-                        self.status.set(f"Desfazer: {value['restored']} restaurados; {value['blocked']} bloqueados.")
-                        self.proposals.clear()
-                        self._refresh()
-                        detail = "\n".join(value.get("errors", [])[:8])
-                        (messagebox.showwarning if detail else messagebox.showinfo)("Desfazer concluído", self.status.get() + ("\n\n" + detail if detail else ""))
-                    else:
-                        self.status.set(f"Sessão {value['status']}: {value['moved']} movidos, {value['skipped']} ignorados, {value['failed']} erros.")
-                        self.proposals.clear()
-                        self._refresh()
-                        detail = "\n".join(value.get("errors", [])[:8])
-                        (messagebox.showwarning if detail else messagebox.showinfo)("Organização concluída", self.status.get() + ("\n\n" + detail if detail else ""))
-                elif kind == "error":
+                    self.dirty = False
+                    self.status.set(f"Plano salvo em {value}. PDFs preservados.")
+                    continue
+                if event == "save_error":
+                    self.saving = False
                     self._busy(False)
-                    self.status.set("Operação interrompida por erro.")
-                    messagebox.showerror("Erro", value)
+                    self.status.set("Não foi possível salvar o plano.")
+                    messagebox.showerror("Plano não salvo", value)
+                    continue
+                if event == "page":
+                    name, page, total = value
+                    self.progress.configure(maximum=total, value=page)
+                    if not self.cancelled:
+                        self.status.set(f"{name[:38]} · página {page} de {total}")
+                    continue
+                if event == "result" and not self.cancelled:
+                    self.items, self.folders = value
+                    self.selector.configure(values=self.folders)
+                    self.complete = True
+                    self.status.set(f"Análise concluída · {len(self.items)} PDF(s) encontrados")
+                    self.progress.configure(value=1, maximum=1)
+                elif event == "error":
+                    self.status.set("Não foi possível concluir a análise.")
+                    messagebox.showerror("Falha na análise", value)
+                else:
+                    self.status.set("Análise cancelada. Inicie uma nova leitura.")
+                    self.progress.configure(value=0)
+                self._busy(False)
         except queue.Empty:
             pass
-        self.root.after(100, self._poll)
+        self.poll_id = self.root.after(100, self._poll)
 
-    def _analyze(self):
-        path = self._root_path()
-        if not path:
-            return
-        self.cancelled = False
-        self.proposals.clear()
-        self._refresh()
-        self._busy(True)
-        self.status.set("Lendo PDFs...")
-        scope = self.scope.get()
-        use_ocr = self.ocr.get()
-        def work():
-            return restore_titles(analyze(path, use_ocr, lambda i, n: self.events.put(("progress", (i, n))), lambda: self.cancelled, scope))
-        threading.Thread(target=self._worker, args=(work,), daemon=True).start()
+    def _summary(self):
+        pending = sum(item.state == "Revisar" for item in self.items)
+        self.save_button.configure(text=f"Confirmar lote  ·  {len(self.items)-pending}/{len(self.items)}",
+                                      state="normal" if self.items and not pending and not self.running else "disabled")
 
-    def _refresh(self):
+    def _refresh(self, preferred=None):
+        previous = self.table.selection()
         self.table.delete(*self.table.get_children())
         query = self.search.get().strip().casefold()
-        selected_filter = self.filter.get()
-        for index, proposal in enumerate(self.proposals):
-            decision = "PENDENTE" if proposal.needs_review and proposal.action == "KEEP" else "MOVER" if proposal.action == "MOVE" else "MANTER"
-            if query and query not in " ".join((proposal.source.name, proposal.current_folder, proposal.subject, proposal.alternative, proposal.proposed_name, proposal.warning)).casefold():
+        tab = self.filter.get()
+        counts = dict.fromkeys(self.tabs, 0)
+        counts["Todos"] = len(self.items)
+        visible = []
+        for index, item in enumerate(self.items):
+            p = item.pdf
+            counts[item.state] += 1
+            if tab not in ("Todos", item.state):
                 continue
-            if proposal.folder_pending:
-                decision = "PASTA PENDENTE"
-            if selected_filter == "Pendentes" and decision not in {"PENDENTE", "PASTA PENDENTE"}:
+            if query and query not in " ".join((p.source.name, p.current_folder, p.kind, item.folder,
+                                                item.title, item.filename, p.excerpt)).casefold():
                 continue
-            if selected_filter == "Sugeridos" and decision != "MOVER":
-                continue
-            if selected_filter == "Manter" and decision != "MANTER":
-                continue
-            self.table.insert("", "end", iid=str(index), values=(proposal.source.name, proposal.kind, proposal.current_folder or "PDF", (proposal.subject + (" (nova pasta)" if proposal.new_folder else "")) if proposal.subject else "Sem sugestão",
-                                                                  proposal.alternative, proposal.proposed_name, decision, proposal.warning))
+            tags = ["stripe"] if len(visible) % 2 else []
+            if item.state == "Aprovados":
+                tags.append("approved")
+            label = "Aprovado" if item.state == "Aprovados" else item.state
+            if not p.identity and item.state == "Revisar":
+                label = "Sem leitura"
+                tags.append("blocked")
+            visible.append(str(index))
+            target = item.folder or "A definir"
+            if item.state == "Manter":
+                target = "Pasta atual"
+            self.table.insert("", "end", iid=str(index), values=(p.source.name, target, label), tags=tags)
+        for key, button in self.tabs.items():
+            button.configure(text=f"{key}  {counts[key]}", style="Primary.TButton" if key == tab else "TButton")
+        self._summary()
+        if visible:
+            self.empty.place_forget()
+            choices = [str(preferred), *previous, visible[0]]
+            key = next(choice for choice in choices if choice in visible)
+            self.table.selection_set(key)
+            self.table.focus(key)
+            self.table.see(key)
+        else:
+            message = "Escolha a pasta e clique em Analisar PDFs.\n\nConfira cada sugestão e salve o plano ao terminar."
+            if self.running:
+                message = "Lendo os documentos…"
+            elif self.items:
+                message = "Nenhum resultado neste filtro."
+            elif self.complete:
+                message = "Nenhum PDF encontrado. Confira a pasta e o modo escolhido."
+            self.empty.configure(text=message)
+            self.empty.place(in_=self.table, relx=.5, rely=.55, anchor="center")
+        self._details()
 
-    def _new_folder(self):
-        root = self._root_path()
-        if not root:
-            return
-        name = simpledialog.askstring("Nova pasta", "Nome da matéria ou categoria:", parent=self.root)
-        if not name:
-            return
-        if name in {".", ".."} or Path(name).name != name or any(c in name for c in '<>:"/\\|?*'):
-            messagebox.showerror("Nome inválido", "Use apenas um nome de pasta, sem barras ou caracteres especiais.")
-            return
-        (root / name).mkdir(exist_ok=True)
-        self.status.set(f"Pasta {name} criada. Analise novamente para incluir a nova matéria nas sugestões.")
-
-    def _review(self):
+    def _details(self, event=None):
         selected = self.table.selection()
-        if not selected:
-            messagebox.showinfo("Seleção", "Selecione um PDF na lista.")
+        key = int(selected[0]) if selected else None
+        if event and key == self.current:
             return
-        proposal = self.proposals[int(selected[0])]
-        root = self._root_path()
-        if not root:
-            return
-        dialog = tk.Toplevel(self.root)
-        dialog.title(f"Revisar {proposal.source.name}")
-        dialog.geometry("850x720")
-        dialog.transient(self.root)
-        dialog.grab_set()
-        body = ttk.Frame(dialog, padding=14)
-        body.pack(fill="both", expand=True)
-        ttk.Label(body, text=proposal.source.name, wraplength=750, font=("Segoe UI", 11, "bold")).pack(anchor="w")
-        ttk.Label(body, text=f"Pasta atual: {proposal.current_folder or 'PDF'}").pack(anchor="w", pady=5)
-        ttk.Label(body, text=f"Tipo identificado: {proposal.kind}").pack(anchor="w")
-        ttk.Label(body, text=f"Sugestão: {proposal.subject or 'nenhuma'}; alternativa: {proposal.alternative or 'nenhuma'}").pack(anchor="w")
-        if proposal.new_folder:
-            ttk.Label(body, text="Nova pasta proposta. Ela só será criada após confirmar a organização.").pack(anchor="w", pady=3)
-        ttk.Label(body, text=f"Motivos: {proposal.evidence or 'nenhuma pista suficiente'}", wraplength=750).pack(anchor="w", pady=6)
-        if proposal.warning:
-            ttk.Label(body, text=f"Aviso: {proposal.warning}", wraplength=750).pack(anchor="w")
-        ttk.Button(body, text="Abrir PDF para conferir", command=self._open_selected).pack(anchor="w", pady=8)
-        ttk.Label(body, text="Trecho do conteúdo extraído:").pack(anchor="w")
-        excerpt = tk.Text(body, height=8, wrap="word")
-        excerpt.insert("1.0", proposal.excerpt or "Nenhum texto extraído. Abra o PDF para conferir.")
-        excerpt.config(state="disabled")
-        excerpt.pack(fill="both", expand=True, pady=(3, 8))
-        ttk.Label(body, text="Pasta de destino (você pode digitar uma nova):").pack(anchor="w")
-        subject = tk.StringVar(value=proposal.subject or proposal.current_folder)
-        folders = [str(path.relative_to(root)).replace("\\", "/") for path in root.rglob("*") if path.is_dir() and not path.is_symlink()]
-        selector = ttk.Combobox(body, textvariable=subject, values=sorted(set(subject_names(root) + folders)))
-        selector.pack(fill="x")
-        ttk.Label(body, text="Nome do arquivo:").pack(anchor="w", pady=(8, 0))
-        filename = tk.StringVar(value=proposal.proposed_name)
-        ttk.Entry(body, textvariable=filename).pack(fill="x")
-        evidence = tk.StringVar(value=proposal.title_evidence)
-        candidate = proposal.proposed_name
-        evidence_hash = proposal.draft_hash
-        ttk.Label(body, textvariable=evidence, wraplength=740).pack(anchor="w")
-        def inspect_title():
-            from book_preview import inspect_book
-            from PIL import ImageTk
-            view = tk.Toplevel(dialog)
-            view.title("Conferir título e página")
-            view.transient(dialog)
-            view.grab_set()
-            view.protocol("WM_DELETE_WINDOW", lambda: None)
-            info = ttk.Label(view, text="Buscando título nas páginas do PDF…")
-            info.pack(padx=10, pady=8)
-            result = queue.Queue()
-            use_ocr = self.ocr.get()
-            def read():
-                try:
-                    before = sha256(proposal.source)
-                    data = inspect_book(proposal.source, use_ocr)
-                    if before != sha256(proposal.source):
-                        raise ValueError("Arquivo alterado durante a leitura.")
-                    result.put((data, before))
-                except Exception as exc:
-                    result.put(exc)
-            def display():
-                nonlocal candidate
-                try:
-                    data = result.get_nowait()
-                except queue.Empty:
-                    view.after(100, display)
-                    return
-                view.protocol("WM_DELETE_WINDOW", view.destroy)
-                if isinstance(data, Exception):
-                    info.config(text=str(data))
-                    return
-                findings, inspected_hash = data
-                title, _, page, frame, note = findings
-                photo = ImageTk.PhotoImage(frame)
-                label = ttk.Label(view, image=photo)
-                label.image = photo
-                label.pack()
-                if title:
-                    reason = title.source + (f" · página {title.page}" if title.page else "")
-                    info.config(text=f"{title.text} — {reason}")
-                    def use():
-                        nonlocal candidate, evidence_hash
-                        try:
-                            candidate = safe_name(title.text)
-                        except ValueError as error:
-                            messagebox.showerror("Título inválido", str(error), parent=view)
-                            return
-                        filename.set(candidate)
-                        evidence_hash = inspected_hash
-                        evidence.set(reason)
-                        view.destroy()
-                    ttk.Button(view, text="Usar este título", command=use).pack()
-                else:
-                    info.config(text=f"Título pendente. Prévia da página {page}. {note}")
-                ttk.Button(view, text="Voltar", command=view.destroy).pack()
-            threading.Thread(target=read, daemon=True).start()
-            display()
-        def save_name():
-            try:
-                value = filename.get().strip()
-                reason = evidence.get() if value == candidate and evidence.get() else "Conferido na revisão"
-                defer_folder(proposal, value, reason, evidence_hash=evidence_hash)
-            except (ValueError, RuntimeError, OSError, sqlite3.Error) as error:
-                messagebox.showerror("Nome pendente", str(error), parent=dialog)
-                return
-            self._refresh()
-            dialog.destroy()
-        title_buttons = ttk.Frame(body)
-        title_buttons.pack(anchor="w")
-        ttk.Button(title_buttons, text="Conferir título e página", command=inspect_title).pack(side="left")
-        ttk.Button(title_buttons, text="Aprovar nome e decidir pasta depois", command=save_name).pack(side="left")
-        def approve(keep_name=False):
-            name = subject.get().strip()
-            if not name:
-                messagebox.showerror("Pasta necessária", "Escolha ou digite uma pasta.", parent=dialog)
-                return
-            try:
-                clean = proposal.source.name if keep_name else safe_name(Path(filename.get().strip()).stem)
-                if not keep_name and clean != filename.get().strip():
-                    raise ValueError("Nome de PDF inválido")
-                _destination(root, name, clean)
-            except ValueError as error:
-                messagebox.showerror("Destino inválido", str(error), parent=dialog)
-                return
-            if proposal.folder_pending and (keep_name or proposal.source == root / name / clean):
-                discard_title(proposal)
-            proposal.folder_pending = False
-            proposal.subject = name
-            proposal.keep_original_name = keep_name
-            proposal.proposed_name = clean
-            proposal.needs_review = False
-            proposal.new_folder = not (root / name).is_dir()
-            proposal.action = "MOVE" if proposal.source != root / name / clean else "KEEP"
-            self._refresh()
-            dialog.destroy()
-        buttons = ttk.Frame(body)
-        buttons.pack(anchor="w", pady=15)
-        ttk.Button(buttons, text="Aprovar pasta e manter nome original", command=lambda: approve(True)).pack(side="left", padx=3)
-        ttk.Button(buttons, text="Aprovar pasta e nome exibido", command=approve).pack(side="left", padx=3)
-        ttk.Button(buttons, text="Manter onde está", command=lambda: self._keep(proposal, dialog)).pack(side="left", padx=3)
+        self.current = None
+        item = self.items[key] if key is not None else None
+        self.image.grid_remove()
+        self.image.image = None
+        self.inspect.configure(text="Ver página")
+        self.detail.configure(state="normal")
+        self.detail.delete("1.0", "end")
+        self.destination.set("")
+        self.filename.set("")
+        if item:
+            p = item.pdf
+            folder, filename = self.drafts.get(key, (item.folder, item.filename))
+            self.destination.set(folder)
+            self.filename.set(filename)
+            fields = [("Título encontrado" + ("  ·  " + p.title_evidence if p.title_evidence else ""),
+                       item.title or "Não identificado"), ("Tipo", p.kind),
+                      ("Original", str(p.source.relative_to(Path(self.folder.get())))),
+                      ("Motivos", p.evidence), ("Alternativa", p.alternative),
+                      ("Leitura", p.warning), ("Trecho", p.excerpt)]
+            for label, value in fields:
+                if value:
+                    self.detail.insert("end", label + "\n", "key")
+                    self.detail.insert("end", value + "\n")
+        else:
+            self.detail.insert("end", "Selecione um PDF para conferir o título, o assunto e as evidências da leitura.")
+        self.detail.yview_moveto(0)
+        self.detail.configure(state="disabled")
+        self.current = key
+        for widget in (self.keep, self.open_button, self.original, self.name_entry, self.selector, self.inspect):
+            widget.configure(state="normal" if item and not self.running else "disabled")
+        self.approve.configure(state="normal" if item and item.pdf.identity and not self.running else "disabled")
+        self.title_button.configure(state="normal" if item and item.title and not self.running else "disabled")
+        self._folder_hint()
 
-    def _keep(self, proposal: Proposal, dialog: tk.Toplevel):
-        discard_title(proposal)
-        proposal.action = "KEEP"
-        proposal.needs_review = False
-        self._refresh()
-        dialog.destroy()
+    def _folder_hint(self):
+        folder = self.destination.get().strip().replace("\\", "/")
+        hint = "existente" if folder in self.folders else "nova sugestão" if folder else "escolha ou digite"
+        self.folder_label.configure(text=f"Pasta · {hint}")
 
-    def _execute(self):
-        root = self._root_path()
-        if not root:
+    def _edit(self, *_):
+        if self.current is None:
             return
-        approved = [p for p in self.proposals if p.action == "MOVE" and not p.needs_review]
-        if not approved:
-            messagebox.showinfo("Nada a organizar", "Analise os PDFs e aprove ao menos uma movimentação.")
-            return
-        pending = sum(p.needs_review for p in self.proposals)
-        message = f"Mover {len(approved)} PDFs?\n\n{pending} itens pendentes permanecerão onde estão. Você poderá desfazer esta sessão."
-        if not messagebox.askyesno("Confirmar organização", message):
-            return
-        self.cancelled = False
-        self._busy(True)
-        def work():
-            return execute(root, approved, progress=lambda i, n: self.events.put(("progress", (i, n))), cancel=lambda: self.cancelled)
-        threading.Thread(target=self._worker, args=(work,), daemon=True).start()
+        self._folder_hint()
+        self.drafts[self.current] = self.destination.get(), self.filename.get()
+        self.dirty = True
+        item = self.items[self.current]
+        if item.state != "Revisar":
+            item.state = "Revisar"
+            self._summary()
+            self.table.set(str(self.current), "state", "Revisar")
+            self.table.item(str(self.current), tags=())
+            for tab, button in self.tabs.items():
+                count = sum(tab == "Todos" or row.state == tab for row in self.items)
+                button.configure(text=f"{tab}  {count}")
 
-    def _undo(self):
-        root = self._root_path()
-        if not root:
+    def _original(self):
+        self.filename.set(self.items[self.current].pdf.source.name)
+
+    def _use_title(self):
+        self.filename.set(self.items[self.current].title)
+
+    def _inspect(self):
+        if self.image.image:
+            self._details()
             return
+        p = self.items[self.current].pdf
         try:
-            plan = preview_undo(root)
-        except (OSError, RuntimeError, sqlite3.Error) as error:
-            messagebox.showerror("Não foi possível conferir a sessão", str(error))
+            import pypdfium2 as pdfium
+            from book_preview import render
+            match = re.search(r"página (\d+)", p.title_evidence or p.evidence)
+            number = int(match[1]) if match else 1
+            with pdfium.PdfDocument(p.source) as doc:
+                page = doc.get_page(number - 1)
+                try:
+                    frame = render(page, 900)
+                finally:
+                    page.close()
+            frame.thumbnail((355, max(80, self.detail.winfo_height()-10)))
+            self.image.image = ImageTk.PhotoImage(frame)
+            self.image.configure(image=self.image.image)
+            self.image.grid(row=1, column=0, columnspan=3, sticky="nsew", pady=10)
+            self.inspect.configure(text=f"Página {number} · Voltar")
+        except Exception as error:
+            messagebox.showerror("Prévia indisponível", str(error))
+
+    def _open_selected(self):
+        source = self.items[self.current].pdf.source
+        try:
+            if os.name == "nt":
+                os.startfile(source)
+            else:
+                subprocess.Popen(["xdg-open", str(source)])
+        except OSError as error:
+            messagebox.showerror("Não foi possível abrir o PDF", str(error))
+
+    def _decide(self, approve):
+        index = self.current
+        item = self.items[index]
+        root = Path(self.folder.get())
+        try:
+            if approve:
+                item.approve(root, self.destination.get(), self.filename.get())
+            else:
+                item.keep(root)
+        except (ValueError, OSError) as error:
+            self.status.set(str(error))
             return
-        if not plan:
-            messagebox.showinfo("Nada para desfazer", "Não há sessão que possa ser restaurada inteiramente dentro da pasta selecionada.")
+        self.dirty = True
+        self.drafts.pop(index, None)
+        pending = [i for i, row in enumerate(self.items) if row.state == "Revisar"]
+        if pending:
+            key = next((i for i in pending if i > index), pending[0])
+            if self.filter.get() in ("Todos", "Revisar") and not self.search.get():
+                self._refresh(key)
+            else:
+                self._refresh()
+            self.status.set("Falta 1 PDF para revisar." if len(pending) == 1 else f"Faltam {len(pending)} PDFs para revisar.")
+        else:
+            self.filter.set("Todos")
+            self.search.set("")
+            self.status.set("Revisão completa. Confirme o lote para salvar as sugestões.")
+
+    def _save(self):
+        output = filedialog.asksaveasfilename(title="Salvar sugestões · nenhum PDF será movido",
+                                              defaultextension=".html", filetypes=[("Plano para abrir no navegador", "*.html"), ("Plano JSON", "*.json")],
+                                              initialfile="Plano-DocOrganizer")
+        if not output:
             return
-        if not UndoPreviewDialog(self.root, plan).result:
-            return
+        root = Path(self.folder.get())
+        self.saving = True
         self._busy(True)
-        threading.Thread(target=self._worker, args=(lambda: undo_last(plan=plan),), daemon=True).start()
+        self.cancel_button.pack_forget()
+        self.progress.pack_forget()
+        self.status.set("Conferindo os arquivos e salvando o plano…")
+
+        def export():
+            try:
+                save_plan(root, self.items, Path(output))
+            except FileExistsError:
+                self.events.put(("save_error", "Escolha outro nome para preservar o plano existente."))
+            except Exception as error:
+                self.events.put(("save_error", str(error)))
+            else:
+                self.events.put(("saved", output))
+
+        threading.Thread(target=export, daemon=True).start()
 
 
 def main():
@@ -476,9 +540,4 @@ def main():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["--book-preview"]:
-        from book_preview import main as preview_main
-        del sys.argv[1]
-        preview_main()
-    else:
-        main()
+    main()

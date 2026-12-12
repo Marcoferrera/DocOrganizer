@@ -1,12 +1,9 @@
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import Mock, patch
 
 from reportlab.pdfgen import canvas
 
-import app_v2 as app
 import engine_v2 as engine
 
 
@@ -76,28 +73,6 @@ class UndoPreviewTests(unittest.TestCase):
         self.assertEqual((result["restored"], result["blocked"]), (0, 1))
         self.assertEqual(src.read_bytes(), b"outro arquivo")
         self.assertEqual(current.read_bytes(), data)
-
-    def test_ui_cancel_and_confirm_use_same_preview(self):
-        self.move_pdf(self.a, "Aula.pdf")
-        plan = engine.preview_undo(self.a, self.db)
-        ui = SimpleNamespace(root=object(), _root_path=lambda: self.a, _busy=Mock(),
-                             _worker=lambda procedure: procedure())
-        with patch.object(app, "preview_undo", return_value=plan) as preview, \
-             patch.object(app, "UndoPreviewDialog") as dialog, \
-             patch.object(app, "undo_last") as undo, \
-             patch.object(app.threading, "Thread") as thread:
-            dialog.return_value.result = None
-            app.App._undo(ui)
-            thread.assert_not_called()
-            ui._busy.assert_not_called()
-            dialog.return_value.result = True
-            app.App._undo(ui)
-            preview.assert_called_with(self.a)
-            dialog.assert_called_with(ui.root, plan)
-            call = thread.call_args.kwargs
-            call["target"](*call["args"])
-            undo.assert_called_once_with(plan=plan)
-
 
 if __name__ == "__main__":
     unittest.main()

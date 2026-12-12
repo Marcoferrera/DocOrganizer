@@ -26,7 +26,10 @@ class DryRunTests(unittest.TestCase):
             path = Path(temp) / "digitalizado.pdf"
             image = Image.new("RGB", (1400, 240), "white")
             draw = ImageDraw.Draw(image)
-            font = ImageFont.truetype("C:/Windows/Fonts/arial.ttf", 72)
+            try:
+                font = ImageFont.truetype("arial.ttf", 72)
+            except OSError:
+                font = ImageFont.truetype("DejaVuSans.ttf", 72)
             draw.text((40, 60), "MATEMATICA ARITMETICA", fill="black", font=font)
             document = canvas.Canvas(str(path), pagesize=(700, 120))
             document.drawImage(ImageReader(image), 0, 0, width=700, height=120)

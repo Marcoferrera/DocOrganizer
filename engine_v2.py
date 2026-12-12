@@ -8,19 +8,15 @@ import re
 import shutil
 import sqlite3
 import uuid
-import sys
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
-from functools import lru_cache
 from pathlib import Path
 from typing import Callable
 
-import pypdfium2 as pdfium
-import pytesseract
-from PIL import Image
 
 from subject_classifier import FolderModel, classify, classify_kind, normalize, subject_names
+from local_ocr import available_ocr
 from adaptive_analysis import analyze_pdf, title_is_useful
 
 
@@ -29,22 +25,16 @@ DB_PATH = APP_DIR / "history_v2.db"
 MAX_OCR_PAGES = 10
 MAX_OCR_RENDER_PAGES = 2
 MAX_PDF_MB = 100
-FINGERPRINT_BYTES = 128 * 1024
 
 
 def stability_token(path: Path) -> tuple[int, int, str]:
-    """Record the analyzed file's size, modification time and sampled content."""
+    """Bind decisions to all bytes, including the middle of long PDFs."""
     before = path.stat()
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        digest.update(stream.read(FINGERPRINT_BYTES))
-        if before.st_size > FINGERPRINT_BYTES:
-            stream.seek(max(0, before.st_size - FINGERPRINT_BYTES))
-            digest.update(stream.read(FINGERPRINT_BYTES))
+    digest = sha256(path)
     after = path.stat()
     if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
         raise RuntimeError("Arquivo mudou durante a análise")
-    return before.st_size, before.st_mtime_ns, digest.hexdigest()
+    return before.st_size, before.st_mtime_ns, digest
 
 
 def sha256(path: Path) -> str:
@@ -53,21 +43,6 @@ def sha256(path: Path) -> str:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
-
-
-@lru_cache(maxsize=1)
-def available_ocr() -> tuple[bool, str]:
-    candidates = [Path(sys.executable).parent / "Tesseract-OCR" / "tesseract.exe" if getattr(sys, "frozen", False) else None,
-                  shutil.which("tesseract"), r"C:\Program Files\Tesseract-OCR\tesseract.exe", r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe"]
-    for candidate in candidates:
-        if candidate and Path(candidate).is_file():
-            pytesseract.pytesseract.tesseract_cmd = candidate
-            try:
-                langs = set(pytesseract.get_languages(config=""))
-                return ("por" in langs, "por+eng" if "eng" in langs else "por")
-            except Exception:
-                continue
-    return False, ""
 
 
 def extract_pdf(path: Path, use_ocr: bool = True) -> dict:
@@ -121,23 +96,29 @@ class Proposal:
 
 
 def analyze(root: Path, use_ocr: bool = True, progress: Callable[[int, int], None] | None = None,
-            cancel: Callable[[], bool] | None = None, scope: str = "all") -> list[Proposal]:
+            cancel: Callable[[], bool] | None = None, scope: str = "all", *, reader=None) -> list[Proposal]:
     root = root.resolve(strict=True)
     if scope not in {"all", "inbox", "audit"}:
         raise ValueError("Modo de análise inválido")
     subjects = subject_names(root)
-    all_documents = sorted((p for p in root.rglob("*.pdf") if p.is_file() and not p.is_symlink() and "triagem" not in {normalize(part) for part in p.relative_to(root).parts[:-1]}), key=lambda p: str(p).lower())
+    all_documents = sorted((p for p in root.rglob("*") if p.suffix.lower() == ".pdf" and p.is_file() and not p.is_symlink() and (reader or "triagem" not in {normalize(part) for part in p.relative_to(root).parts[:-1]})), key=lambda p: str(p).lower())
     documents = [p for p in all_documents if scope == "all" or (p.parent == root) == (scope == "inbox")]
     extracted = []
     for index, path in enumerate(documents, 1):
         if cancel and cancel():
             break
+        before = None
         try:
-            result = extract_pdf(path, use_ocr)
+            before = stability_token(path)
+            result = (reader or extract_pdf)(path, use_ocr)
+        except InterruptedError:
+            raise
         except Exception as error:
             result = {"text": "", "title": "", "warning": str(error), "ocr_pages": 0}
         try:
             result["identity"] = stability_token(path)
+            if result["identity"] != before:
+                raise RuntimeError("PDF alterado durante a leitura. Analise novamente.")
         except (OSError, RuntimeError) as error:
             result["identity"] = None
             result["warning"] = "; ".join(filter(None, (result.get("warning"), str(error))))
@@ -302,7 +283,10 @@ def _safe_copy_then_delete(source: Path, destination: Path, expected_hash: str) 
         shutil.copystat(source, temp)
         if sha256(temp) != expected_hash or sha256(source) != expected_hash:
             raise RuntimeError("Arquivo mudou durante a cópia")
-        os.rename(temp, destination)  # Windows refuses an existing destination.
+        if os.name == "nt":
+            os.rename(temp, destination)  # Windows refuses an existing destination.
+        else:
+            os.link(temp, destination)  # Atomic and refuses an occupied name.
         try:
             if sha256(source) != expected_hash:
                 raise RuntimeError("Origem mudou antes da remoção")

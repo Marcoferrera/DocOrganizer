@@ -1,49 +1,27 @@
-# DocOrganizer 2
+# DocOrganizer · revisão de PDFs
 
-Aplicativo Windows para organizar PDFs locais por matéria ou categoria, sem enviar documentos para a internet.
-
-**Instalador:** a versão 2.2 ainda não possui instalador publicado. O processo de compilação está descrito abaixo.
-
-A documentação da versão 1.3 permanece em [README-v1.md](README-v1.md); os módulos executáveis antigos foram removidos da árvore atual e estão apenas no histórico Git. Os comandos antigos de movimentação não contam com as proteções da versão 2. Use `app_v2.py` para organizar arquivos. O histórico de desfazer da versão 1.3 não é importado para a versão 2.
+Aplicativo local para Windows. A tela principal sugere uma organização e salva um plano. O usuário faz as alterações de arquivos manualmente. O aplicativo funciona sem conta, rede ou serviços de IA.
 
 ## Uso
 
-Em **Revisar selecionado**, use **Conferir título e página** para ver a evidência
-e trazer o título ao campo de nome. **Aprovar nome e decidir pasta depois** salva
-essa escolha no histórico local. Para retomá-la após reabrir, analise a mesma
-pasta e abra o item **PASTA PENDENTE**. Escolha o destino e aprove a pasta e o
-nome exibido. A movimentação ocorre na confirmação final do lote.
+1. Abra o aplicativo, selecione a pasta e escolha **Pasta inteira**, **PDFs soltos** ou **Só subpastas**. O primeiro modo inclui os PDFs na raiz e nas subpastas.
+2. Clique em **Analisar PDFs**. O leitor procura um título e um tema página por página. Ele para ao encontrar ambos ou ao chegar ao fim. Documentos longos sem pistas e digitalizações podem levar mais tempo. O cancelamento descarta a análise parcial.
+3. Selecione um documento, confira a justificativa e use **Ver página** para olhar a página do título. Quando a fonte é um metadado, a prévia mostra a primeira página. **Abrir PDF** usa o leitor do sistema.
+4. O nome original é o padrão. Use **Usar título encontrado** se concordar ou digite outro nome. Escolha uma pasta existente ou escreva uma sugestão nova. Para subpastas, use uma barra, como em Faculdade/Matemática.
+5. **Aprovar e avançar** registra a sugestão em memória. **Manter** registra que o PDF deve permanecer como está. Confira todos os itens. O contador inclui documentos ocultos pelos filtros.
+6. **Confirmar lote** grava um arquivo novo em HTML, para abrir no navegador, ou JSON, para consulta estruturada. Se o arquivo de saída já existir, escolha outro nome. Os planos contêm caminhos locais e devem ser mantidos em privado. A revisão em andamento fica na memória até a exportação.
 
-Veja a [apresentação visual da proposta PRO](docs/DocOrganizer-PRO.pdf).
-O menu **Revisar livro (piloto PRO)** abre uma janela somente de leitura.
-Ela procura candidatos a título e tema nas primeiras 16 páginas, permite até três
-leituras por OCR e exibe a página que sustenta o título ou, na ausência dela, o tema.
-Os resultados são sugestões para conferência. Para abrir diretamente pelo terminal,
-execute `python book_preview.py`.
+A interface não move, renomeia, cria pastas de destino ou desfaz sessões antigas. O motor da v2 permanece para testes e compatibilidade. O histórico de títulos pendentes da v2 é consultado como sugestão. A análise de referência da v2 continua disponível em `baseline_v2.py`.
 
-1. Instale e abra o DocOrganizer 2.
-2. Selecione a pasta que contém os PDFs. O aplicativo também lê as subpastas e pode sugerir correções para arquivos já organizados.
-3. Clique em **Analisar**. O texto nativo é lido; páginas sem texto podem passar pelo OCR local em português.
-4. Confira a tabela. Itens **PENDENTE** ficam no lugar até você escolher o destino. Dê um clique duplo para abrir a revisão e, se necessário, abra o PDF original.
-5. Crie novas pastas pelo botão **Criar pasta** ou digite o nome de uma nova categoria na revisão.
-6. Ajuste o nome proposto de cada arquivo, se quiser. Uma mudança de nome sugerida pelo aplicativo sempre exige revisão.
-7. Clique em **Organizar plano aprovado** e confirme a quantidade de arquivos. Nenhum item pendente é movido.
-8. Para reverter, clique em **Desfazer última sessão**. Um PDF alterado depois da organização é preservado e sinalizado como bloqueado.
+## Leitura e validação
 
-O aplicativo evita sobrescrever arquivos. Quando existe um arquivo idêntico no destino, ele mantém a origem. Se há outro arquivo com o mesmo nome e conteúdo diferente, acrescenta um número ao nome. O histórico fica em `%APPDATA%\DocOrganizer\history_v2.db`.
-Se um arquivo mudar depois da análise, a operação é bloqueada e registrada como falha; analise novamente para atualizar a proposta.
+Os sinais incluem nome original, metadados, texto nativo, OCR local, palavras de assunto, contexto e nomes de pastas. O leitor favorece um caminho existente quando encontra uma única pasta equivalente. As regras cobrem exemplos acadêmicos, pessoais, técnicos, musicais, de saúde e financeiros. Um trecho, cabeçalho ou metadado pode ser confundido com um título. PDFs protegidos, corrompidos ou sem texto legível exigem conferência manual. A interface informa se o OCR em português está disponível.
 
-## Classificação
+Em Linux com tela virtual e Tesseract em português, foram exercitados os controles reais da interface, OCR na página 20, título e tema em páginas diferentes, cancelamento, integridade SHA-256, exportação sem substituição e os testes de segurança legados. Os exemplos sintéticos de pasta são 15 casos de desenvolvimento e 8 casos adicionais. A precisão em acervos reais e a execução nativa no Windows ainda precisam ser verificadas.
 
-As pastas existentes fornecem os nomes das categorias. Matemática e Método para Produção de Trabalhos Científicos também estão disponíveis inicialmente. O aplicativo usa pistas do nome e do texto e aprende semelhanças com PDFs já colocados nas pastas. Sugestões fracas, falhas de leitura e mudanças de nome propostas aparecem como pendentes. A leitura agora seleciona até 16 páginas: início, capítulos indicados pelo sumário navegável e amostras posteriores. Até três páginas com pouco texto podem receber OCR local. A revisão mostra as páginas analisadas e as pistas encontradas. O classificador adaptativo só oferece sugestão pendente quando o classificador atual não encontra uma categoria forte; seus limiares ainda precisam ser calibrados em documentos conferidos.
+## Desenvolvimento no Windows
 
-Para gerar um relatório CSV sem alterar os PDFs, execute `python adaptive_analysis.py "C:\caminho\dos\PDFs" "C:\caminho\relatorio.csv"`. Acrescente `--ocr` para aplicar OCR seletivo. Salve o relatório fora da pasta de origem; ele pode conter nomes de documentos pessoais.
-
-## Desenvolvimento e instalador
-
-No Windows, com Python 3 e Tesseract OCR com os idiomas `por` e `eng` instalados em `C:\Program Files\Tesseract-OCR`, execute `build_windows.ps1`. Ele instala as dependências locais, executa os testes, gera o executável e compila o instalador com Inno Setup 6. O instalador é salvo em `dist\installer`. Para usar diretamente durante o desenvolvimento, execute `python app_v2.py` no ambiente virtual.
-
-O instalador inclui o OCR local. Ele não modifica seus PDFs durante a instalação. A organização só ocorre após confirmação explícita na interface.
+Use Python 3.12 x64 com Tk, instale `python -m pip install -r requirements-v2.txt` e execute `python app_v2.py`. Para digitalizações, instale Tesseract com `por` e opcionalmente `eng`. Rode `python -m unittest discover -p "test*.py" -v`. Para compilar com `build_windows.ps1`, use Tesseract com ambos os idiomas em `C:\Program Files\Tesseract-OCR` e Inno Setup 6.
 
 ## Licença
 

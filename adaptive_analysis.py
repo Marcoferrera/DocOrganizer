@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import re
-import shutil
+from local_ocr import available_ocr
 import unicodedata
 from collections import Counter
 from pathlib import Path
@@ -90,6 +90,7 @@ def analyze_pdf(path: Path, ocr: bool = False, include_text: bool = False) -> di
             scores = Counter()
             evidence = []
             page_numbers, ocr_numbers = [], []
+            ocr_attempts = 0
             filename = normalize(path.stem.replace("_", " ").replace("-", " "))
             metadata_text = normalize(title) if title_is_useful(title, path.name) else ""
             kind_sample = filename + " " + metadata_text
@@ -113,17 +114,18 @@ def analyze_pdf(path: Path, ocr: bool = False, include_text: bool = False) -> di
                         text_page.close()
                 finally:
                     page.close()
-                if len(raw.strip()) < 80 and ocr and len(ocr_numbers) < 3:
+                if len(raw.strip()) < 80 and ocr and ocr_attempts < 3:
                     try:
                         import pytesseract
-                        executable = shutil.which("tesseract") or r"C:\Program Files\Tesseract-OCR\tesseract.exe"
-                        if Path(executable).is_file():
-                            pytesseract.pytesseract.tesseract_cmd = executable
+                        ocr_attempts += 1
+                        ok, language = available_ocr()
+                        if not ok:
+                            raise RuntimeError("OCR em português indisponível")
                         page = doc.get_page(index)
                         try:
-                            bitmap = page.render(scale=140 / 72)
+                            bitmap = page.render(scale=min(140 / 72, 2600 / max(page.get_size())))
                             try:
-                                raw += "\n" + pytesseract.image_to_string(bitmap.to_pil(), lang="por+eng")
+                                raw += "\n" + pytesseract.image_to_string(bitmap.to_pil(), lang=language, timeout=15)
                             finally:
                                 bitmap.close()
                         finally:
