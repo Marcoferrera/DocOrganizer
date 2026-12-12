@@ -1,7 +1,5 @@
-"""Schema for human labels used in the validation base.
-
-A label is a JSON object with these fields.  No PDF content, no paths, no names
-are ever stored in the public repo — only hashes and labels.
+"""Formato JSON para revisão humana privada. Identificadores e anotações devem ficar fora do
+repositório.
 """
 import hashlib
 import json
@@ -9,24 +7,26 @@ from pathlib import Path
 
 
 LABEL_FIELDS = [
-    "file_hash_sha256",        # identity (sha256 of the file at analysis time)
-    "file_size_bytes",         # secondary identity
-    "file_mtime_ns",           # tertiary identity
+    "file_hash_sha256",        # SHA-256 integral na data da análise
+    "file_size_bytes",         # tamanho em bytes
+    "file_mtime_ns",           # data de modificação em nanossegundos
     "document_type",           # atividade | prova | livro | pessoal | certificado | comprovante | artigo | apostila | manual | outro
     "context",                 # faculdade | desenvolvimento | musica | pessoal | indefinido
-    "subject_expected",        # folder name the human chose (or "" if none)
-    "subject_alternative_ok",  # list of other acceptable folders
+    "subject_expected",        # pasta escolhida pelo revisor ou campo vazio
+    "subject_alternative_ok",  # outras pastas aceitáveis
     "decision_expected",      # AUTO | REVIEW | DEFER | BLOCK
-    "reason_code",            # why the human chose that (free text, redacted ok)
-    "rater",                  # anonymised rater id
-    "rated_at",               # ISO timestamp
-    "confidence",             # 1-5
-    "notes",                  # free text, no PII
+    "reason_code",            # justificativa da decisão, sem dados pessoais
+    "rater",                  # identificador anônimo do revisor
+    "rated_at",               # data e hora em formato ISO
+    "confidence",             # confiança de 1 a 5 após a revisão
+    "notes",                  # observações sem dados pessoais
 ]
 
 
 def compute_file_identity(path: Path) -> dict:
-    """Compute the stability token recommended for the v3 plan (Etapa 5)."""
+    """Calcula SHA-256 em blocos e coleta tamanho e data para identificar a versão do PDF que
+    recebeu o rótulo.
+    """
     h = hashlib.sha256()
     with path.open("rb") as f:
         for block in iter(lambda: f.read(1024 * 1024), b""):
@@ -40,7 +40,9 @@ def compute_file_identity(path: Path) -> dict:
 
 
 def make_label_template(path: Path) -> dict:
-    """Return a blank label template for a given PDF (read-only)."""
+    """Inicializa os campos da revisão com a identidade do PDF, alternativas vazias e confiança
+    zero antes da avaliação.
+    """
     ident = compute_file_identity(path)
     out = {k: "" for k in LABEL_FIELDS}
     out.update(ident)
@@ -51,11 +53,17 @@ def make_label_template(path: Path) -> dict:
 
 
 def save_labels(path: Path, labels: list[dict]) -> None:
+    """Cria as pastas necessárias e grava a lista em UTF-8, substituindo o JSON de destino se ele
+    já existir.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as f:
         json.dump(labels, f, ensure_ascii=False, indent=2)
 
 
 def load_labels(path: Path) -> list[dict]:
+    """Lê o JSON como foi salvo. A validação dos campos e a interpretação dos rótulos cabem ao
+    consumidor.
+    """
     with path.open(encoding="utf-8") as f:
         return json.load(f)

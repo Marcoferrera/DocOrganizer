@@ -1,4 +1,4 @@
-"""Offline, explainable classification against user-owned destination folders."""
+"""Regras locais de contexto, palavras de assunto e semelhança com documentos já classificados."""
 
 from __future__ import annotations
 
@@ -23,15 +23,22 @@ SUBJECT_HINTS = {
 
 
 def normalize(value: str) -> str:
+    """Converte o texto para minúsculas e retira marcas de acento sem modificar os nomes
+    originais.
+    """
     value = unicodedata.normalize("NFKD", value or "")
     return "".join(c for c in value if not unicodedata.combining(c)).lower()
 
 
 def terms(value: str) -> list[str]:
+    """Divide o texto normalizado em palavras ou números de pelo menos três caracteres."""
     return re.findall(r"[a-z0-9]{3,}", normalize(value))
 
 
 def subject_names(root: Path) -> list[str]:
+    """Obtém categorias da raiz, aplica exclusões e acrescenta as duas matérias padrão quando não
+    há equivalentes.
+    """
     excluded = {"triagem", "ja no drive", "atividades"}
     names = [p.name for p in root.iterdir() if p.is_dir() and normalize(p.name) not in excluded]
     for name in ("Matemática", "Método para Produção de Trabalhos Científicos"):
@@ -41,7 +48,9 @@ def subject_names(root: Path) -> list[str]:
 
 
 def classify_kind(filename: str, text: str) -> dict:
-    """Recognize a broad context before matching any subject folder."""
+    """Interpreta nome e início do conteúdo para distinguir contexto acadêmico, pessoal, musical e
+    técnico. A ordem das regras resolve sobreposições.
+    """
     name = normalize(Path(filename).stem.replace("_", " ").replace("-", " "))
     head = normalize(text[:6000])
     sample = f"{name} {head[:2500]}"
@@ -67,13 +76,21 @@ STOP_WORDS = set("para como sobre entre onde quando este esta esse essa aquele a
 
 
 def keywords(value: str) -> Counter:
+    """Conta termos informativos em uma amostra limitada, descartando números e palavras muito
+    comuns.
+    """
     return Counter(word for word in terms(value[:8000]) if len(word) >= 4 and not word.isdigit() and word not in STOP_WORDS)
 
 
 class FolderModel:
-    """Small local model trained only on PDFs already placed in subject folders."""
+    """Representa cada pasta por pesos de palavras dos exemplos locais. O modelo dura apenas
+    durante a análise.
+    """
 
     def __init__(self, examples: list[tuple[str, str]], subjects: list[str]):
+        """Exige pelo menos dois exemplos úteis por pasta, exclui Pessoal e reduz o peso de
+        palavras comuns a muitas categorias.
+        """
         counts = {name: Counter() for name in subjects}
         document_counts = Counter()
         for subject, text in examples:
@@ -84,6 +101,7 @@ class FolderModel:
                 continue
             document_counts[subject] += 1
             counts[subject].update({word: min(count, 3) for word, count in words.items()})
+        # Dois documentos reduzem o efeito de um único exemplo atípico.
         eligible = {name: counter for name, counter in counts.items() if document_counts[name] >= 2}
         document_frequency = Counter()
         for counter in eligible.values():
@@ -92,16 +110,21 @@ class FolderModel:
         self.vectors = {}
         self.norms = {}
         for name, counter in eligible.items():
+            # O logaritmo reduz o efeito das repetições e destaca palavras raras entre as pastas.
             vector = {word: (1 + log(count)) * (1 + log((size + 1) / (document_frequency[word] + 1)))
                       for word, count in counter.items()}
             self.vectors[name] = vector
             self.norms[name] = sqrt(sum(weight * weight for weight in vector.values()))
 
     def suggest(self, text: str) -> list[tuple[str, float, list[str]]]:
+        """Compara o texto com cada pasta que compartilha pelo menos três termos e ordena as
+        opções com as principais pistas.
+        """
         query = keywords(text)
         ranked = []
         for name, vector in self.vectors.items():
             overlap = {word: min(count, 3) * vector[word] for word, count in query.items() if word in vector}
+            # Uma ou duas coincidências isoladas não bastam para propor a pasta por semelhança.
             if len(overlap) < 3:
                 continue
             score = sum(overlap.values()) / (sqrt(sum(count * count for count in query.values())) * self.norms[name])
@@ -110,7 +133,9 @@ class FolderModel:
 
 
 def classify(filename: str, text: str, subjects: list[str], current_folder: str = "") -> dict:
-    """Return ranked suggestions with evidence; never infer that a file is safe to move."""
+    """Pontua o nome do arquivo e regiões do texto para cada categoria. Retorna as duas primeiras,
+    suas evidências e a necessidade de revisão.
+    """
     filename_n = normalize(Path(filename).stem.replace("_", " ").replace("-", " "))
     cleaned = re.sub(r"\baritm\s+etica\b", "aritmetica", normalize(text[:20000]))
     head = cleaned[:5000]
@@ -140,6 +165,7 @@ def classify(filename: str, text: str, subjects: list[str], current_folder: str 
                 evidence[subject].append(f"texto: {alias}")
     ranked = sorted(((name, round(scores[name], 2)) for name in subjects), key=lambda x: (-x[1], normalize(x[0])))
     ranked = [pair for pair in ranked if pair[1] > 0]
+    # A margem compara as duas primeiras matérias. Uma disputa próxima exige revisão.
     best = ranked[0] if ranked else ("", 0)
     second = ranked[1] if len(ranked) > 1 else ("", 0)
     return {

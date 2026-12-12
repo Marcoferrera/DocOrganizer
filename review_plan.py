@@ -1,4 +1,6 @@
-"""A suggestion-only workflow. Decisions never become executor commands."""
+"""Converte propostas do motor em decisões humanas. Os únicos arquivos produzidos aqui são planos
+para consulta.
+"""
 from __future__ import annotations
 
 import json
@@ -14,7 +16,7 @@ from engine_v2 import Proposal, _destination, safe_name, stability_token
 from subject_classifier import normalize
 
 
-# Only the review UI uses these additional document cues. Keep v2 scoring reproducible.
+# Estas pistas complementam apenas a revisão. A medição da v2 usa as regras históricas.
 CATEGORIES = (
     ("Fiscal", "Notas fiscais", ("nota fiscal", "danfe", "nf-e", "nfs-e")),
     ("Financeiro", "Finanças", ("fatura do cartao", "boleto bancario", "extrato bancario", "comprovante de pagamento")),
@@ -27,6 +29,9 @@ CATEGORIES = (
 
 
 def folder_index(root):
+    """Lista caminhos relativos de pastas dentro da raiz para preservar a grafia e distinguir
+    subpastas de mesmo nome.
+    """
     return sorted((path.relative_to(root).as_posix() for path in root.rglob("*")
                    if path.is_dir() and not path.is_symlink() and path.resolve().is_relative_to(root)),
                   key=normalize)
@@ -34,6 +39,9 @@ def folder_index(root):
 
 @dataclass
 class Review:
+    """Mantém separadas a proposta recebida, a opção de título, o nome editável e a decisão do
+    usuário.
+    """
     pdf: Proposal
     folder: str
     filename: str
@@ -41,6 +49,9 @@ class Review:
     state: str = "Revisar"
 
     def approve(self, root, folder, name):
+        """Valida a identidade disponível, o nome para Windows e os limites da pasta antes de
+        registrar a escolha em memória.
+        """
         if not self.pdf.identity:
             raise ValueError("Analise novamente para identificar o arquivo.")
         folder = folder.strip().replace("\\", "/")
@@ -56,18 +67,23 @@ class Review:
         self.folder, self.filename, self.state = folder, name, "Aprovados"
 
     def keep(self, root):
+        """Registra a pasta relativa e o nome original como decisão de manter o PDF onde está."""
         self.folder = self.pdf.source.parent.relative_to(root).as_posix()
         self.filename = self.pdf.source.name
         self.state = "Manter"
 
 
 def prepare(proposals, folders):
+    """Coloca todos os itens em revisão, cruza pistas com pastas existentes e usa o nome original
+    até uma escolha explícita.
+    """
+    # O último segmento identifica equivalências mesmo dentro de pastas aninhadas.
     by_leaf = {}
     for folder in folders:
         by_leaf.setdefault(normalize(folder.split("/")[-1]), []).append(folder)
     reviews = []
     for p in proposals:
-        # No legacy movement flag survives the transition to review.
+        # Reinicia a decisão para exigir conferência individual na nova tela.
         p.action, p.needs_review = "KEEP", True
         subject = p.subject
         sample = normalize(p.source.stem.replace("_", " ").replace("-", " ") + " " + p.excerpt[:650])
@@ -87,6 +103,7 @@ def prepare(proposals, folders):
         existing = by_leaf.get(normalize(subject.split("/")[-1]), [])
         if subject not in folders and len(existing) == 1:
             subject = existing[0]
+        # Nomes repetidos em caminhos diferentes exigem que o usuário escolha a pasta.
         elif subject not in folders and len(existing) > 1:
             p.evidence += " · Várias pastas com o mesmo nome. Escolha o caminho."
             subject = ""
@@ -96,6 +113,9 @@ def prepare(proposals, folders):
 
 
 def readable_plan(data):
+    """Gera uma tabela HTML para consulta offline. Escapa os nomes para que sejam exibidos como
+    texto no navegador.
+    """
     rows = []
     for row in data["documentos"]:
         keep = row["decisao"] == "manter"
@@ -117,7 +137,9 @@ Confira se há nomes repetidos antes de fazer alterações manuais.</p>
 
 
 def save_plan(root, reviews, output):
-    """Write a new local manifest atomically, without replacing even a pre-existing plan."""
+    """Exige revisão completa e confere as origens. Grava um temporário ao lado da saída e publica
+    o plano sem substituir outro arquivo.
+    """
     if not reviews or any(item.state not in ("Aprovados", "Manter") for item in reviews):
         raise ValueError("Revise todos os documentos antes de confirmar.")
     if output.suffix.lower() not in {".json", ".html"}:
@@ -136,6 +158,7 @@ def save_plan(root, reviews, output):
                      "decisao": "sugerir" if item.state == "Aprovados" else "manter",
                      "pasta": item.folder, "nome": item.filename, "tipo": p.kind})
     data = {"versao": 1, "modo": "somente_sugestoes", "pasta_base": str(root), "documentos": rows}
+    # Usar o mesmo diretório mantém a publicação final no mesmo sistema de arquivos.
     with tempfile.NamedTemporaryFile(dir=output.parent, delete=False, mode="w", encoding="utf-8") as stream:
         temporary = Path(stream.name)
         try:
@@ -159,6 +182,9 @@ def save_plan(root, reviews, output):
 
 
 def scan(root, scope, ocr, cancel, progress):
+    """Combina leitura progressiva, classificação e títulos salvos. Devolve os itens revisáveis e
+    o índice de pastas para a janela.
+    """
     from engine_v2 import analyze, restore_titles
     from progressive_reader import read_pdf
     folders = folder_index(root)
@@ -166,6 +192,9 @@ def scan(root, scope, ocr, cancel, progress):
     evidence = {}
 
     def reader(path, use_ocr):
+        """Adapta a leitura de um arquivo ao motor da v2 e guarda as evidências por caminho para
+        compor a revisão.
+        """
         data = read_pdf(path, use_ocr, cancel, lambda n, total: progress(path.name, n, total),
                         CATEGORIES, leaves)
         evidence[path] = data
@@ -182,6 +211,7 @@ def scan(root, scope, ocr, cancel, progress):
             item.folder = item.title = ""
             p.evidence = "Não foi possível ler este PDF. Confira o original."
             continue
+        # O rascunho histórico válido tem preferência sobre o título detectado nesta leitura.
         if not p.folder_pending:
             p.title_evidence = data["title_source"]
             item.title = safe_name(data["title"]) if data["title"] else ""

@@ -1,4 +1,4 @@
-"""End-to-end checks using generated PDFs in temporary folders only."""
+"""Ensaios com PDFs temporários para validar leitura, escopo e proteções da organização antiga."""
 
 import tempfile
 import unittest
@@ -13,13 +13,18 @@ from subject_classifier import classify_kind
 
 
 def pdf(path: Path, text: str):
+    """Cria uma página com a frase do cenário para testar o extrator real."""
     document = canvas.Canvas(str(path))
     document.drawString(72, 720, text)
     document.save()
 
 
 class DryRunTests(unittest.TestCase):
+    """Compara o que o motor sugere com o que existe no disco após cada operação."""
     def test_ocr_reads_scanned_page_when_available(self):
+        """Compara a leitura sem OCR com a leitura de uma imagem de texto pelo Tesseract em
+        português.
+        """
         if not available_ocr()[0]:
             self.skipTest("Tesseract em português não instalado neste ambiente")
         with tempfile.TemporaryDirectory() as temp:
@@ -40,6 +45,9 @@ class DryRunTests(unittest.TestCase):
             self.assertIn("MATEMATICA", result["text"].upper())
 
     def test_mixed_batch_only_proposes_and_never_creates_folders(self):
+        """Confere os destinos de um lote variado e verifica que a análise preservou arquivos e
+        diretórios.
+        """
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root / "IA NA PRATICA").mkdir()
@@ -66,6 +74,9 @@ class DryRunTests(unittest.TestCase):
             self.assertEqual(original, {path.name: path.read_bytes() for path in root.glob("*.pdf")})
 
     def test_pending_cannot_move_even_if_action_is_set(self):
+        """Mostra que marcar MOVE sem resolver a pendência é insuficiente para autorizar o
+        executor antigo.
+        """
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             pdf(root / "Prompt Claude.pdf", "Prompts mestres para Claude")
@@ -77,12 +88,18 @@ class DryRunTests(unittest.TestCase):
             self.assertFalse((root / "DEV").exists())
 
     def test_ambiguous_course_and_prompt_stays_for_review(self):
+        """Distingue um guia de prompts que cita a universidade de uma aula identificada como IA
+        na Prática.
+        """
         result = classify_kind("Prompts Claude para faculdade.pdf", "Manual de prompts para Claude publicado pela universidade")
         self.assertEqual(result["kind"], "Desenvolvimento")
         course = classify_kind("Aula IA na Pratica.pdf", "Univesp disciplina IA na Pratica: prompts para Claude")
         self.assertEqual(course["kind"], "Faculdade")
 
     def test_cancel_during_analysis_does_not_move_anything(self):
+        """Interrompe a leitura após o primeiro progresso e verifica que todos os arquivos
+        continuam na origem.
+        """
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             for n in range(3):
@@ -93,6 +110,9 @@ class DryRunTests(unittest.TestCase):
             self.assertEqual(len(list(root.glob("*.pdf"))), 3)
 
     def test_undo_preserves_preexisting_and_nonempty_folders(self):
+        """Verifica que a restauração mantém pastas preexistentes e as que receberam conteúdo
+        adicional.
+        """
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root / "DEV").mkdir()
@@ -109,6 +129,7 @@ class DryRunTests(unittest.TestCase):
             self.assertTrue((new_folder / "anotacoes.txt").exists())
 
     def test_invalid_or_external_destination_is_rejected(self):
+        """Exercita nomes e caminhos proibidos para impedir a saída da pasta escolhida."""
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             for name in ("../fora", "DEV/../../fora", "C:/fora", "DEV//Prompts", "CON", "DEV/LPT1"):
@@ -117,6 +138,7 @@ class DryRunTests(unittest.TestCase):
                         _destination(root, name, "aula.pdf")
 
     def test_invalid_pdf_is_reported_without_moving(self):
+        """Confere o aviso para conteúdo inválido e a preservação do arquivo na origem."""
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             broken = root / "quebrado.pdf"

@@ -1,3 +1,5 @@
+"""Testa o piloto de livros e a análise de documentos já classificados."""
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,7 +13,9 @@ from engine_v2 import available_ocr
 
 
 class PreviewTests(unittest.TestCase):
+    """Cobre um destino já correto e uma capa digitalizada após páginas vazias."""
     def test_existing_destination_is_keep(self):
+        """Confere se a auditoria preserva o documento que já está na pasta da matéria."""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             folder = root / "Matemática"
@@ -23,6 +27,9 @@ class PreviewTests(unittest.TestCase):
 
     @unittest.skipUnless(available_ocr()[0], "OCR português necessário")
     def test_late_scanned_title(self):
+        """Usa OCR na página sete para verificar título, tema, fonte e preservação do conteúdo
+        original.
+        """
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "scan.pdf"
             pdf = canvas.Canvas(str(path))

@@ -1,4 +1,6 @@
-"""DocOrganizer 2: offline review-first Windows desktop interface."""
+"""Interface de revisão em uma única janela. O lote aprovado vira um plano HTML ou JSON e os PDFs
+permanecem no lugar.
+"""
 
 from __future__ import annotations
 
@@ -19,7 +21,13 @@ from review_plan import save_plan, scan
 
 
 class App:
+    """Coordena os controles da janela, as escolhas em memória e a comunicação com as tarefas em
+    segundo plano.
+    """
     def __init__(self, root: tk.Tk):
+        """Prepara a pasta inicial, o modo de leitura e os rascunhos. Agenda a consulta à fila de
+        eventos do Tk.
+        """
         self.root = root
         root.title("DocOrganizer 2 — Organização de PDFs")
         root.geometry(f"{min(1280, root.winfo_screenwidth()-30)}x{min(780, root.winfo_screenheight()-85)}")
@@ -47,12 +55,16 @@ class App:
         self.poll_id = self.root.after(100, self._poll)
 
     def _build(self):
+        """Monta origem, filtros, lista e painel de revisão. Os comandos ficam disponíveis
+        conforme a seleção e o estado da tarefa.
+        """
         root = self.root
         root.minsize(1000, 650)
         root.configure(bg="#eef2f6")
         root.protocol("WM_DELETE_WINDOW", self._close)
         self.complete = False
         self.font = "Segoe UI" if os.name == "nt" else "DejaVu Sans"
+        # A paleta distingue a ação principal, o foco e as linhas já revisadas.
         style = ttk.Style(root)
         style.theme_use("clam")
         style.configure(".", font=(self.font, 10), foreground="#17314a", background="white")
@@ -86,6 +98,7 @@ class App:
         tk.Label(header, text="Somente sugestões  ·  Arquivos preservados", bg="#132c43",
                  fg="#82e5d0", font=(self.font, 10)).pack(side="right")
 
+        # A pasta é somente leitura na tela para evitar trocar a origem sem confirmar.
         source = ttk.Frame(root, padding=(18, 12))
         source.pack(fill="x")
         source.columnconfigure(1, weight=1)
@@ -109,6 +122,7 @@ class App:
         self.ocr_button.pack(side="right")
         self.has_ocr = ok
 
+        # O rodapé mostra o estado do lote inteiro, mesmo durante uma busca.
         footer = ttk.Frame(root, padding=(18, 10))
         footer.pack(side="bottom", fill="x")
         self.save_button = ttk.Button(footer, style="Primary.TButton", command=self._save)
@@ -140,6 +154,7 @@ class App:
             button = ttk.Button(tabs, width=12, command=lambda value=key: self.filter.set(value))
             button.pack(side="left", fill="x", expand=True, padx=(0, 3))
             self.tabs[key] = button
+        # Cada linha usa o índice original como identificador, mesmo depois da filtragem.
         self.table = ttk.Treeview(left, columns=("file", "target", "state"), show="headings", selectmode="browse")
         for key, title, width in (("file", "Arquivo", 180), ("target", "Pasta sugerida", 140), ("state", "Decisão", 125)):
             self.table.heading(key, text=title, anchor="w")
@@ -156,6 +171,7 @@ class App:
         self.table.bind("<Return>", lambda _: self.selector.focus_set())
         self.empty = ttk.Label(left, justify="center", anchor="center", foreground="#51687c",
                                font=(self.font, 11), wraplength=365)
+        # O painel direito reúne as evidências e a edição do item selecionado.
         side = ttk.Frame(area, padding=14, width=410)
         side.grid(row=0, column=1, sticky="nsew", padx=(14, 0))
         side.grid_propagate(False)
@@ -195,6 +211,7 @@ class App:
         self.approve = ttk.Button(form, text="Aprovar e avançar", style="Primary.TButton",
                                   command=lambda: self._decide(True))
         self.approve.grid(row=6, column=1, sticky="ew")
+        # Registrar os observadores por último evita gravar rascunhos durante a construção.
         self.destination.trace_add("write", self._edit)
         self.filename.trace_add("write", self._edit)
         self.folder_entry.configure(state="readonly")
@@ -204,9 +221,13 @@ class App:
         self._busy(False)
 
     def _can_reset(self):
+        """Pede confirmação antes de perder decisões ou edições ainda sem exportação."""
         return not self.dirty or messagebox.askyesno("Descartar revisão?", "Há decisões ou edições sem salvar. Descartá-las?")
 
     def _close(self):
+        """Durante a leitura, solicita cancelamento. Durante a gravação, aguarda. Ao sair, encerra
+        a consulta periódica à fila.
+        """
         if self.saving:
             self.status.set("Aguarde a gravação do plano antes de fechar.")
         elif self.running:
@@ -216,12 +237,18 @@ class App:
             self.root.destroy()
 
     def _choose(self):
+        """Abre o seletor de diretórios e inicia outra revisão se o usuário aceitar descartar a
+        anterior.
+        """
         chosen = filedialog.askdirectory(title="Escolha a pasta dos PDFs")
         if chosen and self._can_reset():
             self.folder.set(str(Path(chosen).resolve()))
             self._reset()
 
     def _change_scope(self):
+        """Troca entre raiz, subpastas e pasta inteira. Restaura o modo anterior se a troca for
+        cancelada.
+        """
         if self.scope.get() == self.previous_scope:
             return
         if self._can_reset():
@@ -231,6 +258,9 @@ class App:
             self.scope.set(self.previous_scope)
 
     def _reset(self):
+        """Limpa itens, filtros e rascunhos da janela, preservando a pasta escolhida e os
+        documentos no disco.
+        """
         self.items.clear()
         self.drafts.clear()
         self.current = None
@@ -241,6 +271,9 @@ class App:
         self.status.set("Clique em Analisar PDFs para começar.")
 
     def _busy(self, value):
+        """Bloqueia mudanças de origem durante o trabalho e habilita o OCR somente se o idioma
+        português estiver disponível.
+        """
         self.running = value
         for control in (self.choose_button, self.analyze_button, *self.modes):
             control.configure(state="disabled" if value else "normal")
@@ -254,10 +287,14 @@ class App:
         self._refresh()
 
     def _cancel(self):
+        """Sinaliza ao leitor que interrompa a análise no próximo ponto de verificação."""
         self.cancelled = True
         self.status.set("Cancelando ao concluir a página atual…")
 
     def _analyze(self):
+        """Captura as opções antes de iniciar a tarefa. A leitura ocorre fora da janela para
+        manter os controles responsivos.
+        """
         if not self.folder.get() or not Path(self.folder.get()).is_dir():
             self._choose()
             if not self.folder.get() or not Path(self.folder.get()).is_dir():
@@ -272,10 +309,16 @@ class App:
         scope, ocr = self.scope.get(), self.ocr.get()
 
         def report(name, page, total):
+            """Envia o início, o fim e cada quinta página para reduzir o volume de eventos em
+            livros extensos.
+            """
             if page == 1 or page == total or page % 5 == 0:
                 self.events.put(("page", (name, page, total)))
 
         def worker():
+            """Lê a pasta com as opções capturadas e devolve um lote completo, cancelamento ou
+            mensagem de erro pela fila.
+            """
             try:
                 result = scan(root, scope, ocr, lambda: self.cancelled, report)
                 self.events.put(("result", result))
@@ -287,9 +330,13 @@ class App:
         threading.Thread(target=worker, daemon=True).start()
 
     def _poll(self):
+        """Consome os eventos na linha de execução do Tk. Só exibe o lote concluído e descarta o
+        resultado cancelado.
+        """
         try:
             while True:
                 event, value = self.events.get_nowait()
+                # O estado deixa de ser pendente somente após o retorno bem-sucedido da gravação.
                 if event == "saved":
                     self.saving = False
                     self._busy(False)
@@ -326,11 +373,17 @@ class App:
         self.poll_id = self.root.after(100, self._poll)
 
     def _summary(self):
+        """Conta decisões em todos os filtros. Libera a confirmação apenas quando o lote contém
+        itens e todos foram revisados.
+        """
         pending = sum(item.state == "Revisar" for item in self.items)
         self.save_button.configure(text=f"Confirmar lote  ·  {len(self.items)-pending}/{len(self.items)}",
                                       state="normal" if self.items and not pending and not self.running else "disabled")
 
     def _refresh(self, preferred=None):
+        """Reconstrói a tabela sem renumerar os documentos. Mantém a seleção visível ou escolhe o
+        primeiro resultado.
+        """
         previous = self.table.selection()
         self.table.delete(*self.table.get_children())
         query = self.search.get().strip().casefold()
@@ -381,6 +434,9 @@ class App:
         self._details()
 
     def _details(self, event=None):
+        """Preenche a conferência com as evidências e o rascunho do item. Suspende o registro de
+        edições durante essa troca.
+        """
         selected = self.table.selection()
         key = int(selected[0]) if selected else None
         if event and key == self.current:
@@ -420,11 +476,17 @@ class App:
         self._folder_hint()
 
     def _folder_hint(self):
+        """Compara o caminho digitado com o índice da análise e indica se a pasta já existe ou é
+        uma proposta.
+        """
         folder = self.destination.get().strip().replace("\\", "/")
         hint = "existente" if folder in self.folders else "nova sugestão" if folder else "escolha ou digite"
         self.folder_label.configure(text=f"Pasta · {hint}")
 
     def _edit(self, *_):
+        """Guarda o texto digitado por índice. Uma edição posterior à decisão exige nova aprovação
+        antes de exportar.
+        """
         if self.current is None:
             return
         self._folder_hint()
@@ -441,12 +503,17 @@ class App:
                 button.configure(text=f"{tab}  {count}")
 
     def _original(self):
+        """Repõe no campo de edição o nome exato do arquivo de origem, inclusive a extensão."""
         self.filename.set(self.items[self.current].pdf.source.name)
 
     def _use_title(self):
+        """Copia o título sugerido para o rascunho e aguarda a decisão do usuário."""
         self.filename.set(self.items[self.current].title)
 
     def _inspect(self):
+        """Alterna entre os dados e a imagem da página citada. Na ausência de número, exibe a
+        primeira página.
+        """
         if self.image.image:
             self._details()
             return
@@ -471,6 +538,7 @@ class App:
             messagebox.showerror("Prévia indisponível", str(error))
 
     def _open_selected(self):
+        """Pede ao leitor padrão do sistema que abra o PDF original selecionado."""
         source = self.items[self.current].pdf.source
         try:
             if os.name == "nt":
@@ -481,6 +549,9 @@ class App:
             messagebox.showerror("Não foi possível abrir o PDF", str(error))
 
     def _decide(self, approve):
+        """Registra a proposta aprovada ou a decisão de manter o original. Avança na fila quando
+        os filtros permitem.
+        """
         index = self.current
         item = self.items[index]
         root = Path(self.folder.get())
@@ -493,6 +564,7 @@ class App:
             self.status.set(str(error))
             return
         self.dirty = True
+        # A decisão substitui o rascunho. A busca pelo próximo item volta ao início se necessário.
         self.drafts.pop(index, None)
         pending = [i for i, row in enumerate(self.items) if row.state == "Revisar"]
         if pending:
@@ -508,6 +580,9 @@ class App:
             self.status.set("Revisão completa. Confirme o lote para salvar as sugestões.")
 
     def _save(self):
+        """Solicita o destino do plano e inicia a gravação em segundo plano. Cancelar o seletor
+        preserva a revisão.
+        """
         output = filedialog.asksaveasfilename(title="Salvar sugestões · nenhum PDF será movido",
                                               defaultextension=".html", filetypes=[("Plano para abrir no navegador", "*.html"), ("Plano JSON", "*.json")],
                                               initialfile="Plano-DocOrganizer")
@@ -521,6 +596,9 @@ class App:
         self.status.set("Conferindo os arquivos e salvando o plano…")
 
         def export():
+            """Grava a lista inteira e comunica o resultado à janela, distinguindo nome ocupado de
+            outras falhas.
+            """
             try:
                 save_plan(root, self.items, Path(output))
             except FileExistsError:
@@ -534,6 +612,7 @@ class App:
 
 
 def main():
+    """Cria a janela principal e mantém o aplicativo aberto até o encerramento pelo usuário."""
     root = tk.Tk()
     App(root)
     root.mainloop()

@@ -1,4 +1,6 @@
-"""Read-only PDF evidence inventory. No organizer operations are imported here."""
+"""Inventário por amostragem da v2. A pontuação descreve evidências e pode ser exportada em CSV
+para diagnóstico.
+"""
 
 from __future__ import annotations
 
@@ -35,16 +37,22 @@ DOCUMENT_TYPES = {
 
 
 def normalize(value: str) -> str:
+    """Remove acentos e diferenças de caixa para comparar palavras com grafias equivalentes."""
     value = unicodedata.normalize("NFKD", value or "")
     return "".join(c for c in value if not unicodedata.combining(c)).lower()
 
 
 def contains(text: str, phrase: str) -> bool:
+    """Exige limites ao redor da expressão para que um termo curto não seja contado dentro de
+    outra palavra.
+    """
     return bool(re.search(r"(?<![a-z0-9])" + re.escape(phrase) + r"(?![a-z0-9])", text))
 
 
 def page_plan(count: int, bookmarks: list[int], budget: int = 16) -> list[tuple[int, str]]:
-    """Keep structural pages, then sample the body; deterministic and bounded."""
+    """Reserva o início, capítulos marcados e amostras posteriores. Devolve índices únicos em
+    ordem dentro do orçamento de páginas.
+    """
     selected: dict[int, str] = {}
     for i in range(min(count, 6)):
         selected[i] = "inicio"
@@ -62,12 +70,18 @@ def page_plan(count: int, bookmarks: list[int], budget: int = 16) -> list[tuple[
 
 
 def title_is_useful(title: str, filename: str) -> bool:
+    """Descarta títulos genéricos, códigos e nomes terminados em PDF antes de considerar o
+    metadado como pista.
+    """
     title = normalize(title).strip()
     return (12 <= len(title) <= 120 and title not in {"untitled", "microsoft word", "documento sem titulo"}
             and not re.fullmatch(r"[a-z]{0,4}\d{3,}", title) and not title.endswith(".pdf"))
 
 
 def analyze_pdf(path: Path, ocr: bool = False, include_text: bool = False) -> dict:
+    """Combina nome, metadados e páginas amostradas. Retorna pontuação, margem, avisos e, quando
+    solicitado, o texto extraído.
+    """
     row = {"path": str(path), "filename": path.name, "folder": path.parent.name,
            "status": "TRIAGEM", "subject": "", "alternative": "", "kind": "",
            "evidence": "", "pages_read": "", "ocr_pages": "", "warning": "",
@@ -114,6 +128,7 @@ def analyze_pdf(path: Path, ocr: bool = False, include_text: bool = False) -> di
                         text_page.close()
                 finally:
                     page.close()
+                # O orçamento de três tentativas pertence ao leitor amostral e inclui falhas de OCR.
                 if len(raw.strip()) < 80 and ocr and ocr_attempts < 3:
                     try:
                         import pytesseract
@@ -141,7 +156,7 @@ def analyze_pdf(path: Path, ocr: bool = False, include_text: bool = False) -> di
                 kind_sample += " " + normalized[:1000]
                 for subject, aliases in SUBJECTS.items():
                     for alias in aliases:
-                        # A phrase is counted at most once per page, not by frequency.
+                        # Uma expressão repetida na mesma página pontua apenas uma vez.
                         if contains(normalized[:1200], alias):
                             weight = 8 if index == 0 else 5 if role in {"inicio", "capitulo"} else 2
                             scores[subject] += weight
@@ -155,6 +170,7 @@ def analyze_pdf(path: Path, ocr: bool = False, include_text: bool = False) -> di
             row["score"] = ranked[0][1] if ranked else 0
             row["margin"] = row["score"] - (ranked[1][1] if len(ranked) > 1 else 0)
             chosen = [e for e in evidence if e[0] == row["subject"]]
+            # Conta origens distintas com peso suficiente para evitar confiança baseada em repetição.
             locations = {e[1] for e in chosen if e[3] >= 3}
             row["evidence"] = "; ".join(f"{place}: {term} (+{weight})" for _, place, term, weight in chosen[:12])
             row["pages_read"] = ",".join(map(str, page_numbers))
@@ -166,6 +182,7 @@ def analyze_pdf(path: Path, ocr: bool = False, include_text: bool = False) -> di
                 if any(contains(kind_sample[:7000], alias) for alias in aliases):
                     row["kind"] = kind
                     break
+            # Uma pista de peso alto no nome ou na capa é uma das condições do diagnóstico SEGURA.
             strong = any(e[1] in {"nome", "página 1"} and e[3] >= 8 for e in chosen)
             row["status"] = ("SEGURA" if row["score"] >= 14 and row["margin"] >= 7
                              and len(locations) >= 2 and strong and meaningful >= 80
@@ -177,6 +194,9 @@ def analyze_pdf(path: Path, ocr: bool = False, include_text: bool = False) -> di
 
 
 def main() -> None:
+    """Percorre PDFs da origem e grava o inventário em CSV fora dela. O relatório contém dados
+    privados dos documentos.
+    """
     parser = argparse.ArgumentParser(description="Inventário de evidências PDF; somente leitura da origem")
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)

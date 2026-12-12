@@ -1,3 +1,5 @@
+"""Testes do fluxo de sugestões com arquivos gerados localmente, janela Tk e exportação do plano."""
+
 import json
 import os
 from pathlib import Path
@@ -18,16 +20,22 @@ from test_dry_run import pdf
 
 
 class SuggestionTests(unittest.TestCase):
+    """Exercita as decisões do usuário e o leitor progressivo em uma pasta temporária por cenário."""
     def setUp(self):
+        """Isola a origem e o arquivo de saída e agenda a limpeza da pasta após o teste."""
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
         self.output = self.root / "plano.json"
 
     def read(self, ocr=False):
+        """Analisa a árvore temporária completa e devolve os itens que apareceriam na janela."""
         return scan(self.root, "all", ocr, lambda: False, lambda *args: None)[0]
 
     def test_subjects_and_real_folder_spelling(self):
+        """Compara 15 exemplos com as pastas esperadas, preservando a grafia e os caminhos já
+        existentes.
+        """
         examples = [
             ("Manual de instalação do equipamento", "Manuais"),
             ("Nota fiscal eletrônica de serviços", "Notas fiscais"),
@@ -52,6 +60,9 @@ class SuggestionTests(unittest.TestCase):
         self.assertEqual([item.folder for item in self.read()], [folder for _, folder in examples])
 
     def test_other_examples_and_missing_folders(self):
+        """Confere oito casos adicionais, incluindo uma subpasta personalizada e uma categoria
+        ausente que deve permanecer virtual.
+        """
         examples = [
             ("Instrumento particular de aluguel", "Contratos"),
             ("Atestado médico de comparecimento", "Saúde"),
@@ -69,6 +80,7 @@ class SuggestionTests(unittest.TestCase):
         self.assertFalse((self.root / "Saúde").exists())
 
     def test_late_title_and_theme(self):
+        """Verifica a leitura até o tema na página 27 mesmo após encontrar o título na página 18."""
         path = self.root / "livro.pdf"
         doc = canvas.Canvas(str(path))
         for n in range(1, 32):
@@ -86,6 +98,7 @@ class SuggestionTests(unittest.TestCase):
 
     @unittest.skipUnless(available_ocr()[0], "OCR português necessário")
     def test_scanned_page_after_sixteen(self):
+        """Exige leitura por OCR de um título na página 20 quando há suporte a português."""
         doc = canvas.Canvas(str(self.root / "scan.pdf"))
         for _ in range(19):
             doc.showPage()
@@ -103,6 +116,7 @@ class SuggestionTests(unittest.TestCase):
         self.assertIn("manual", item.title.lower())
 
     def test_protected_and_corrupt(self):
+        """Confere se arquivos ilegíveis geram avisos e ficam sem sugestão de pasta ou título."""
         (self.root / "erro.pdf").write_bytes(b"invalid")
         doc = canvas.Canvas(str(self.root / "senha.pdf"), encrypt="teste")
         doc.drawString(10, 50, "Segredo")
@@ -114,6 +128,9 @@ class SuggestionTests(unittest.TestCase):
             self.assertTrue(item.pdf.warning)
 
     def test_no_overwrite_incomplete_or_stale_plan(self):
+        """Bloqueia lote incompleto, saída ocupada, destino externo e PDF modificado depois da
+        leitura.
+        """
         src = self.root / "original.pdf"
         pdf(src, "Manual de instalação")
         items = self.read()
@@ -131,6 +148,9 @@ class SuggestionTests(unittest.TestCase):
             save_plan(self.root, items, self.root / "outro.json")
 
     def test_middle_changes_with_same_timestamp(self):
+        """Altera um byte central e repõe a data para comprovar que o hash integral detecta a
+        diferença.
+        """
         src = self.root / "meio.pdf"
         src.write_bytes(b"a" * 400000)
         before = stability_token(src)
@@ -141,6 +161,7 @@ class SuggestionTests(unittest.TestCase):
         self.assertNotEqual(before, stability_token(src))
 
     def test_readable_plan_escapes_names_and_preserves_sources(self):
+        """Confere o escape do sinal de e comercial no HTML e a permanência do original."""
         src = self.root / "A & B.pdf"
         pdf(src, "Manual de instalação")
         items = self.read()
@@ -151,6 +172,7 @@ class SuggestionTests(unittest.TestCase):
         self.assertTrue(src.is_file())
 
     def test_cancellation_inside_pdf_drops_partial_batch(self):
+        """Interrompe o leitor na terceira página e exige o descarte da análise parcial."""
         doc = canvas.Canvas(str(self.root / "livro.pdf"))
         for _ in range(20):
             doc.showPage()
@@ -162,6 +184,9 @@ class SuggestionTests(unittest.TestCase):
         self.assertEqual(seen, [1, 2, 3])
 
     def test_full_desktop_flow(self):
+        """Aciona os controles do Tk, revisa dois itens e verifica o plano salvo e os bytes de
+        todos os originais.
+        """
         try:
             window = tk.Tk()
         except tk.TclError as exc:

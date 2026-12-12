@@ -1,3 +1,5 @@
+"""Regressões do motor de classificação e do executor histórico usando arquivos temporários."""
+
 import tempfile
 import unittest
 import sqlite3
@@ -11,7 +13,9 @@ from subject_classifier import classify, classify_kind
 
 
 class DocOrganizerV2Tests(unittest.TestCase):
+    """Exercita o vínculo entre análise, identidade do arquivo e histórico das operações."""
     def test_prompts_are_not_a_course_and_folder_is_undone(self):
+        """Separa prompts de disciplinas e confere a remoção das pastas vazias criadas na sessão."""
         self.assertEqual(classify_kind("Prompt Mestre Windows - Limbus Split Pro.pdf", "Prompts mestres para Claude e ChatGPT")["suggestion"], "DEV/Prompts e IA")
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -35,6 +39,7 @@ class DocOrganizerV2Tests(unittest.TestCase):
             self.assertFalse((root / "DEV").exists())
 
     def test_analysis_scopes(self):
+        """Compara os PDFs da raiz e das subpastas para verificar a seleção de escopo."""
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             subject = root / "Matemática"
@@ -50,6 +55,9 @@ class DocOrganizerV2Tests(unittest.TestCase):
             self.assertIn("Matematica", inbox[0].excerpt)
 
     def test_subject_ranking_and_ambiguity(self):
+        """Contrasta um tema claro com texto insuficiente e uma palavra partida durante a
+        extração.
+        """
         subjects = ["Matemática", "Ética e Cidadania"]
         result = classify("aula.pdf", "Matemática. Aritmética e álgebra.", subjects)
         self.assertEqual(result["suggestion"], "Matemática")
@@ -60,6 +68,9 @@ class DocOrganizerV2Tests(unittest.TestCase):
         self.assertEqual(broken_pdf_text["suggestion"], "Matemática")
 
     def test_analyze_real_pdf_and_undo_exact_session(self):
+        """Percorre extração, classificação, movimentação e restauração de um PDF sintético
+        válido.
+        """
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root / "Matemática").mkdir()
@@ -85,6 +96,9 @@ class DocOrganizerV2Tests(unittest.TestCase):
             self.assertFalse(destination.exists())
 
     def test_conflict_does_not_overwrite_and_changed_file_blocks_undo(self):
+        """Preserva o nome ocupado, usa um sufixo para a cópia e bloqueia a restauração após
+        edição.
+        """
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root / "Matemática").mkdir()
@@ -106,6 +120,7 @@ class DocOrganizerV2Tests(unittest.TestCase):
             self.assertEqual(moved.read_bytes(), b"edited")
 
     def test_change_after_analysis_is_blocked_and_logged(self):
+        """Altera o original após a análise e verifica que a falha foi registrada no SQLite."""
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root / "Matemática").mkdir()
@@ -123,6 +138,7 @@ class DocOrganizerV2Tests(unittest.TestCase):
                 self.assertEqual(connection.execute("SELECT status FROM moves").fetchone()[0], "FAILED")
 
     def test_unanalyzed_proposal_cannot_move(self):
+        """Impede o executor de aceitar uma proposta sem identidade verificada."""
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             source = root / "aula.pdf"

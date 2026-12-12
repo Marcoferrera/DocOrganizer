@@ -1,4 +1,6 @@
-"""Read-only baseline of the decisions currently made by DocOrganizer 2."""
+"""Mede as decisões da classificação antiga sem executar os movimentos. O relatório por documento
+deve ficar em armazenamento privado.
+"""
 
 from __future__ import annotations
 
@@ -12,6 +14,9 @@ from engine_v2 import analyze
 
 
 def load_labels(path: Path) -> dict[str, str]:
+    """Lê o CSV de referência, normaliza as barras e rejeita caminhos vazios ou repetidos para
+    evitar contagens ambíguas.
+    """
     with path.open(newline="", encoding="utf-8-sig") as stream:
         reader = csv.DictReader(stream)
         if not {"path", "subject"} <= set(reader.fieldnames or []):
@@ -27,6 +32,9 @@ def load_labels(path: Path) -> dict[str, str]:
 
 def baseline(root: Path, *, scope: str = "inbox", ocr: bool = False,
              labels: dict[str, str] | None = None) -> dict:
+    """Classifica o escopo selecionado e conta AUTO, KEEP, REVIEW e DEFER. Calcula erros
+    automáticos apenas onde há rótulo humano.
+    """
     root = root.resolve(strict=True)
     if not root.is_dir():
         raise ValueError("Origem deve ser uma pasta")
@@ -66,6 +74,7 @@ def baseline(root: Path, *, scope: str = "inbox", ocr: bool = False,
 
 
 def main() -> None:
+    """Valida a origem e cria um JSON novo fora dela, recusando substituir um relatório existente."""
     parser = argparse.ArgumentParser(description="Mede propostas da v2; nunca move arquivos")
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)

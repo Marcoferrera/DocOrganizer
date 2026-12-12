@@ -1,3 +1,5 @@
+"""Verifica a fidelidade do nome original na revisão atual e na execução legada."""
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,7 +9,11 @@ from engine_v2 import Proposal, execute, stability_token, undo_last
 
 
 class KeepOriginalNameTests(unittest.TestCase):
+    """Usa espaços repetidos e extensão maiúscula para detectar normalização indevida."""
     def test_review_button_and_execution(self):
+        """Confere o nome mantido, a rejeição de conflito e a restauração no executor testado
+        separadamente.
+        """
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             source = root / "Scan  0042.PDF"
@@ -18,7 +24,7 @@ class KeepOriginalNameTests(unittest.TestCase):
             item.approve(root, item.folder, item.filename)
             self.assertEqual(item.filename, source.name)
             self.assertEqual(p.action, "KEEP")
-            # Exercise the legacy executor independently of suggestion-only UI.
+            # Exercita o executor histórico de forma independente da tela de sugestões.
             p.action, p.needs_review, p.keep_original_name = "MOVE", False, True
             self.assertTrue(source.exists())
             db = root / "history.db"

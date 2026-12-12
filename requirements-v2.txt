@@ -1,5 +1,10 @@
+# Leitura e renderização das páginas PDF pelo PDFium.
 pypdfium2==5.15.2
+# Integra o Python ao executável externo do Tesseract.
 pytesseract==0.3.13
+# Prepara imagens para OCR e para a prévia na tela.
 Pillow==13.0.0
+# Empacota o programa para distribuição no Windows.
 pyinstaller==6.22.3
+# Gera os PDFs fictícios usados nos testes.
 reportlab==5.1.1

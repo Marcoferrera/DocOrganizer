@@ -1,3 +1,5 @@
+"""Testa nomes salvos no banco local da v2 enquanto a pasta está pendente."""
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,7 +10,9 @@ from engine_v2 import analyze, defer_folder, execute, restore_titles, undo_last
 
 
 class PendingTitleTests(unittest.TestCase):
+    """Simula a retomada de uma revisão com o documento intacto ou alterado."""
     def make_pdf(self, path):
+        """Monta uma amostra com título na sétima página e metadado genérico."""
         doc = canvas.Canvas(str(path))
         doc.setTitle("Microsoft Word")
         for _ in range(6):
@@ -17,6 +21,9 @@ class PendingTitleTests(unittest.TestCase):
         doc.save()
 
     def test_modified_pdf_requires_new_review(self):
+        """Altera os bytes após salvar o nome e exige que o rascunho antigo fique pendente de
+        conferência.
+        """
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             src = root / "scan.pdf"
@@ -32,6 +39,9 @@ class PendingTitleTests(unittest.TestCase):
             self.assertIn("alterado", fresh.warning)
 
     def test_review_restart_move_undo(self):
+        """Verifica a recuperação do título e a limpeza da pendência depois de executar e desfazer
+        no histórico legado.
+        """
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             src, db = root / "scan.pdf", root / "history.db"

@@ -1,4 +1,6 @@
-"""Read pages in order until both a plausible title and a topic have evidence."""
+"""Leitor da tela de revisão. Percorre o documento em ordem até obter título e tema ou esgotar as
+páginas.
+"""
 from pathlib import Path
 import re
 
@@ -12,6 +14,9 @@ from subject_classifier import normalize
 
 
 def candidate_title(raw):
+    """Examina as linhas em ordem e retorna a primeira candidata curta que passa pelos filtros de
+    cabeçalho e identificação pessoal.
+    """
     for line in raw.splitlines():
         line = " ".join(line.split())
         if not line or not any(c.isalpha() for c in line) or len(line) > 115 or len(line.split()) > 14:
@@ -28,6 +33,9 @@ def candidate_title(raw):
 
 
 def read_pdf(path: Path, use_ocr, cancel, progress, categories, folders):
+    """Procura título e assunto separadamente. Registra página e origem das pistas, limita os
+    trechos em memória e aceita cancelamento entre páginas.
+    """
     title = topic = reason = title_source = ""
     excerpts = []
     warnings = set()
@@ -51,6 +59,7 @@ def read_pdf(path: Path, use_ocr, cancel, progress, categories, folders):
                 finally:
                     text_page.close()
                 source = "Texto"
+                # A miniatura evita enviar uma página aparentemente vazia ao OCR.
                 if len(raw.strip()) < 80:
                     thumb = render(page, 240).convert("L")
                     if sum(thumb.histogram()[:210]) > 10:
@@ -58,6 +67,7 @@ def read_pdf(path: Path, use_ocr, cancel, progress, categories, folders):
                             try:
                                 text = pytesseract.image_to_string(render(page, 2200), lang=language, timeout=15)
                                 scanned += 1
+                                # Só substitui o texto nativo se o reconhecimento produzir mais caracteres úteis.
                                 if text.strip() and len(text.strip()) > len(raw.strip()):
                                     raw, source = text, "OCR"
                             except (RuntimeError, OSError):
@@ -74,7 +84,7 @@ def read_pdf(path: Path, use_ocr, cancel, progress, categories, folders):
                     title_source = f"{source} · página {pages}"
             sample = normalize(raw)
             if not topic:
-                # Prefer document-specific phrases over isolated broad subject words.
+                # Prioriza expressões específicas do tipo documental antes dos termos gerais.
                 matches = [(target, cue) for _, target, cues in categories
                            if (cue := next((term for term in cues if contains(sample, term)), None))]
                 if not matches:
@@ -83,11 +93,13 @@ def read_pdf(path: Path, use_ocr, cancel, progress, categories, folders):
                 if not matches:
                     matches = [(leaf, normalize(leaf)) for leaf in folders
                                if len(leaf) >= 4 and contains(sample, normalize(leaf))]
+                # Temas concorrentes deixam a busca aberta para as páginas seguintes.
                 if len(matches) == 1:
                     topic, cue = matches[0]
                     reason = f"{source} · página {pages} · {cue}"
                 elif matches:
                     warnings.add("Mais de um tema na mesma página")
+            # Guarda os primeiros trechos e o trecho decisivo sem carregar todo o livro na memória.
             if len(excerpts) < 3 or (topic and title):
                 excerpts.append(raw[:1800])
             if title and topic:

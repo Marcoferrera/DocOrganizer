@@ -1,3 +1,7 @@
+"""Contratos históricos do organizador. A interface atual usa Proposal e Review, definidos nos
+módulos de análise e revisão.
+"""
+
 # models.py
 # Contratos de dados do DocOrganizer
 

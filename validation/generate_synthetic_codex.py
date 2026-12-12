@@ -1,15 +1,5 @@
-"""Generate synthetic PDFs for regression testing. No PII, no real content.
-
-Creates PDFs in a temp directory with various edge cases:
-- Long books with/without TOC
-- Scanned (image-only) pages
-- Encrypted, corrupted, empty
-- Unicode names, reserved names, long paths
-- Misfiled documents
-- Generic mention traps
-
-Usage:
-    python validation/generate_synthetic.py <output_dir>
+"""Gera material fictício para testes. Use uma pasta temporária exclusiva porque a subpasta
+synthetic existente é removida e recriada.
 """
 import argparse
 import shutil
@@ -23,7 +13,9 @@ from reportlab.lib.pagesizes import letter
 
 
 def _make_pdf(path: Path, pages: list[str], title: str = ""):
-    """Create a simple text PDF."""
+    """Cria um PDF de texto com metadado de título opcional e quebra a página ao atingir a margem
+    inferior.
+    """
     c = canvas.Canvas(str(path), pagesize=letter)
     if title:
         c.setTitle(title)
@@ -41,10 +33,12 @@ def _make_pdf(path: Path, pages: list[str], title: str = ""):
 
 
 def _make_long_book(path: Path, n_pages: int, has_toc: bool = True):
-    """Create a long book PDF with optional TOC."""
+    """Produz um livro de teste com pistas em páginas distantes. O sumário opcional é texto
+    impresso na página.
+    """
     c = canvas.Canvas(str(path), pagesize=letter)
     c.setTitle("Livro Longo de Teste")
-    # Page 1: cover
+    # A capa contém pistas de capítulos futuros.
     c.setFont("Helvetica-Bold", 16)
     c.drawString(60, 750, "Livro Longo de Teste")
     c.setFont("Helvetica", 11)
@@ -52,7 +46,7 @@ def _make_long_book(path: Path, n_pages: int, has_toc: bool = True):
     c.drawString(60, 700, "Capitulo 2: Algebra Linear")
     c.drawString(60, 680, "Capitulo 3: Geometria")
     c.showPage()
-    # TOC page
+    # Sumário impresso para exercitar a leitura de texto.
     if has_toc:
         c.setFont("Helvetica", 11)
         c.drawString(60, 750, "Sumario")
@@ -60,7 +54,7 @@ def _make_long_book(path: Path, n_pages: int, has_toc: bool = True):
         c.drawString(60, 710, "2. Algebra Linear ................ 50")
         c.drawString(60, 690, "3. Geometria .................... 100")
         c.showPage()
-    # Body pages
+    # Corpo do livro com termos em páginas distantes.
     for i in range(2, n_pages + 1):
         c.setFont("Helvetica", 11)
         c.drawString(60, 750, f"Pagina {i}")
@@ -77,18 +71,21 @@ def _make_long_book(path: Path, n_pages: int, has_toc: bool = True):
 
 
 def generate(output_dir: Path):
+    """Recria o conjunto de ensaio com casos de leitura, classificação e caminhos. A amostra
+    criptografada depende de pypdf.
+    """
     out = output_dir / "synthetic"
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
 
-    # 1. Long book with TOC
+    # Livro longo com sumário.
     _make_long_book(out / "livro_longo_com_toc.pdf", 120, has_toc=True)
 
-    # 2. Long book without TOC
+    # Livro longo sem sumário.
     _make_long_book(out / "livro_longo_sem_toc.pdf", 120, has_toc=False)
 
-    # 3. Generic mention trap (activity mentioning AI)
+    # Atividade que cita IA sem identificar uma disciplina de IA.
     _make_pdf(out / "atividade_ia.pdf", [
         "UNIVESP - Atividade Avaliativa - Semana 3\n"
         "Disciplina: Projeto Integrador - Professor: Joao\n\n"
@@ -97,7 +94,7 @@ def generate(output_dir: Path):
         "Questao 2. Faca um resumo de cinco linhas."
     ], title="Atividade")
 
-    # 4. Personal document (no real PII)
+    # Comprovante com dados fictícios.
     _make_pdf(out / "documento_pessoal.pdf", [
         "COMPROVANTE DE RESIDENCIA\n\n"
         "Nome: Exemplo de Usuario\n"
@@ -105,20 +102,20 @@ def generate(output_dir: Path):
         "Endereco: Rua Exemplo, 000\n"
     ], title="Comprovante")
 
-    # 5. Empty PDF (0 pages)
+    # Arquivo sem páginas desenhadas.
     c = canvas.Canvas(str(out / "vazio.pdf"))
     c.save()
 
-    # 6. Single page
+    # Documento com uma única página.
     _make_pdf(out / "pagina_unica.pdf", ["Conteudo de uma unica pagina."])
 
-    # 7. Unicode name
+    # Nome com acento e emoji.
     _make_pdf(out / "arquivo_com_acentos_e_emoji_😀.pdf", ["Conteudo com acentos: matematica, geometria."])
 
-    # 8. Reserved name
+    # Nome reservado no Windows. Gere este caso em sistema compatível.
     _make_pdf(out / "CON.pdf", ["Conteudo reservado."])
 
-    # 9. Misfiled document (in wrong folder)
+    # Documento em pasta de outro assunto.
     wrong = out / "Guitarra"
     wrong.mkdir()
     _make_pdf(wrong / "matematica_no_lugar_errado.pdf", [
@@ -126,29 +123,29 @@ def generate(output_dir: Path):
         "Nao tem nada a ver com guitarra."
     ])
 
-    # 10. Ambiguous multi-subject
+    # Assuntos concorrentes no mesmo texto.
     _make_pdf(out / "ambiguo.pdf", [
         "Este documento fala de matematica e de guitarra.\n"
         "Algebra e tablatura aparecem juntas."
     ])
 
-    # 11. Long path (nested folders)
+    # Subpastas profundas para exercitar caminhos longos.
     deep = out
     for i in range(5):
         deep = deep / f"nivel_{i}"
     deep.mkdir(parents=True, exist_ok=True)
     _make_pdf(deep / "profundo.pdf", ["Conteudo em caminho profundo."])
 
-    # 12. Corrupted PDF (truncate)
+    # Preparação do PDF que será truncado.
     _make_pdf(out / "corrompido.pdf", ["Conteudo valido."])
     with open(out / "corrompido.pdf", "ab") as f:
         f.write(b"\x00" * 100)
-    # Truncate to make it invalid
+    # Corta a segunda metade para simular dano ao documento.
     size = (out / "corrompido.pdf").stat().st_size
     with open(out / "corrompido.pdf", "r+b") as f:
         f.truncate(size // 2)
 
-    # 13. Encrypted PDF (password protected)
+    # O exemplo protegido por senha requer a biblioteca opcional pypdf.
     try:
         from pypdf import PdfWriter
         writer = PdfWriter()
@@ -162,13 +159,14 @@ def generate(output_dir: Path):
     except Exception as e:
         print(f"  (encrypted PDF skipped: {e})")
 
-    # 14. Empty text page (image-like, < 80 chars)
+    # Texto nativo curto para testar o gatilho do OCR.
     _make_pdf(out / "pagina_curta.pdf", ["Hi"])
 
     print(f"Generated {len(list(out.rglob('*.pdf')))} synthetic PDFs in {out}")
 
 
 def main():
+    """Recebe o diretório pai do conjunto descartável e inicia a geração dos exemplos."""
     parser = argparse.ArgumentParser()
     parser.add_argument("output_dir", type=Path)
     args = parser.parse_args()

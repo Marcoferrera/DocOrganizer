@@ -1,4 +1,6 @@
-"""Read-only book review pilot. Run python book_preview.py [document.pdf]."""
+"""Piloto independente de prévia de livros. A tela principal reutiliza a seleção de linhas e a
+renderização de páginas.
+"""
 import argparse
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -16,12 +18,18 @@ from engine_v2 import available_ocr
 
 @dataclass(frozen=True)
 class Finding:
+    """Associa o texto encontrado à sua origem. A página zero identifica o título vindo dos
+    metadados.
+    """
     text: str
     page: int
     source: str
 
 
 def title_line(text):
+    """Busca uma linha curta com aparência de título entre as cinco primeiras, excluindo
+    cabeçalhos editoriais comuns.
+    """
     for line in text.splitlines()[:5]:
         line = " ".join(line.split())
         if (title_is_useful(line, "") and 2 <= len(line.split()) <= 14
@@ -32,6 +40,9 @@ def title_line(text):
 
 
 def render(page, longest):
+    """Converte uma página em imagem RGB independente do PDF, limitando a escala e liberando o
+    bitmap ao terminar.
+    """
     w, h = page.get_size()
     if min(w, h) <= 0:
         raise ValueError("Dimensões de página inválidas")
@@ -43,6 +54,9 @@ def render(page, longest):
 
 
 def inspect_book(path, use_ocr=True):
+    """Examina até 16 páginas e usa OCR em até três candidatas. Retorna título, tema, página,
+    imagem e avisos para conferência.
+    """
     if path.stat().st_size > 100 * 1024 * 1024:
         raise ValueError("Limite do piloto: 100 MB.")
     title = theme = None
@@ -54,6 +68,9 @@ def inspect_book(path, use_ocr=True):
             raise ValueError("PDF sem páginas.")
         meta = (doc.get_metadata_value("Title") or "").strip()
         def observe(text, n, source):
+            """Reúne por assunto os termos presentes na página e conserva a primeira linha aceita
+            como título.
+            """
             nonlocal title
             line = title_line(text)
             if line and title is None:
@@ -85,7 +102,7 @@ def inspect_book(path, use_ocr=True):
             if not ok:
                 warnings.append("OCR em português indisponível.")
             else:
-                # Give both the opening and later front matter a turn.
+                # Distribui o OCR entre a abertura e páginas preliminares mais distantes.
                 ranked = sorted(candidates, key=lambda x: abs(x[0] - .055))
                 first = next((item for item in ranked if item[1] < 5), None)
                 later = next((item for item in ranked if item[1] >= 5), None)
@@ -119,6 +136,7 @@ def inspect_book(path, use_ocr=True):
 
 
 def main():
+    """Abre a janela autônoma do piloto e aceita um PDF opcional pela linha de comando."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pdf", nargs="?", type=Path)
     args = parser.parse_args()
@@ -134,6 +152,9 @@ def main():
     ttk.Label(body, textvariable=details, wraplength=340, justify="left").pack(side="left", padx=15)
     pool = ThreadPoolExecutor(max_workers=1)
     def open_pdf(path=None):
+        """Seleciona o documento, desativa a abertura concorrente e agenda a leitura em uma tarefa
+        dedicada.
+        """
         path = path or filedialog.askopenfilename(filetypes=[("PDF", "*.pdf")])
         if not path:
             return
@@ -142,6 +163,9 @@ def main():
         details.set("Examinando as primeiras páginas e procurando evidências…")
         future = pool.submit(inspect_book, Path(path))
         def show():
+            """Consulta o resultado sem travar a janela e exibe a imagem com as pistas obtidas ou
+            a falha de leitura.
+            """
             if not future.done():
                 root.after(120, show)
                 return
@@ -152,6 +176,7 @@ def main():
                 image.configure(image=photo)
                 image.image = photo
                 def describe(f):
+                    """Formata uma descoberta com sua fonte e página ou informa que falta revisão."""
                     if not f:
                         return "Pendente de revisão"
                     return f"{f.text}\n{f.source}" + (f" · página {f.page}" if f.page else "")
