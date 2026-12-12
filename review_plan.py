@@ -216,7 +216,21 @@ def scan(root, scope, ocr, cancel, progress):
             p.title_evidence = data["title_source"]
             item.title = safe_name(data["title"]) if data["title"] else ""
         topic = data["adaptive_subject"]
-        if topic and (not item.folder or p.kind == "Indefinido"):
+        if data.get("credential"):
+            p.kind = "Formação"
+            p.evidence = data["evidence"]
+            p.alternative = ""
+            item.folder = ""
+            # Uma pasta equivalente já existente tem prioridade sobre a criação de categoria.
+            for alias in (topic, "Diplomas e Certificados", "Certificados e Diplomas", "Formação"):
+                choices = [name for name in folders if normalize(name.split("/")[-1]) == normalize(alias)]
+                if choices:
+                    if len(choices) == 1:
+                        item.folder = choices[0]
+                    break
+            else:
+                item.folder = topic
+        elif topic and (not item.folder or p.kind == "Indefinido"):
             matches = [name for name in folders if normalize(name.split("/")[-1]) == normalize(topic)]
             if len(matches) <= 1:
                 item.folder = matches[0] if matches else topic

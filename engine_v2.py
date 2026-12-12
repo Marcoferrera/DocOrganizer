@@ -1,5 +1,4 @@
-"""Motor de análise e operações históricas da v2. A tela de sugestões usa a análise e as
-validações, sem acionar movimentações.
+"""Motor de análise e operações históricas da v2. O usuário confirma o lote antes de mover os PDFs.
 """
 
 from __future__ import annotations
@@ -349,9 +348,10 @@ def execute(root: Path, proposals: list[Proposal], db_path: Path = DB_PATH, prog
     resultado no SQLite, inclusive falhas parciais.
     """
     root = root.resolve(strict=True)
-    # Apenas o executor histórico consome MOVE. O plano exportado pela interface é descritivo.
+    # O lote confirmado contém cópias das propostas. O plano exportado continua descritivo.
     approved = [p for p in proposals if p.action == "MOVE" and p.subject and not p.needs_review and not p.folder_pending]
     session_id = uuid.uuid4().hex
+    moved_paths = {}
     counts = {"moved": 0, "skipped": 0, "failed": 0}
     errors = []
     with closing(_connection(db_path)) as db:
@@ -401,6 +401,7 @@ def execute(root: Path, proposals: list[Proposal], db_path: Path = DB_PATH, prog
                 db.execute("UPDATE moves SET status='MOVED' WHERE id=?", (cursor.lastrowid,))
                 db.execute("DELETE FROM pending_titles WHERE source=?", (str(source),))
                 db.commit()
+                moved_paths[source] = target
                 counts["moved"] += 1
             except Exception as error:
                 counts["failed"] += 1
@@ -413,7 +414,7 @@ def execute(root: Path, proposals: list[Proposal], db_path: Path = DB_PATH, prog
         status = "CANCELLED" if cancel and cancel() else "PARTIAL" if counts["failed"] else "DONE"
         db.execute("UPDATE sessions SET status = ? WHERE id = ?", (status, session_id))
         db.commit()
-    return {"session_id": session_id, **counts, "status": status, "errors": errors}
+    return {"session_id": session_id, **counts, "moved_paths": moved_paths, "status": status, "errors": errors}
 
 
 @dataclass(frozen=True)
@@ -488,6 +489,7 @@ def undo_last(db_path: Path = DB_PATH, *, plan: UndoPlan | None = None) -> dict:
     session_id = plan.session_id if plan is not None else last_undoable(db_path)
     if not session_id:
         return {"restored": 0, "blocked": 0, "session_id": None}
+    restored_paths = {}
     restored = blocked = 0
     errors = []
     with closing(_connection(db_path)) as db:
@@ -505,6 +507,7 @@ def undo_last(db_path: Path = DB_PATH, *, plan: UndoPlan | None = None) -> dict:
                 _safe_copy_then_delete(destination, source, item.digest)
                 db.execute("UPDATE moves SET status='UNDONE' WHERE id=?", (item.id,))
                 db.commit()
+                restored_paths[destination] = source
                 restored += 1
             except Exception as error:
                 blocked += 1
@@ -518,4 +521,4 @@ def undo_last(db_path: Path = DB_PATH, *, plan: UndoPlan | None = None) -> dict:
                 pass
         db.execute("UPDATE sessions SET status=? WHERE id=?", ("UNDO_PARTIAL" if blocked else "UNDONE", session_id))
         db.commit()
-    return {"restored": restored, "blocked": blocked, "session_id": session_id, "errors": errors}
+    return {"restored_paths": restored_paths, "restored": restored, "blocked": blocked, "session_id": session_id, "errors": errors}

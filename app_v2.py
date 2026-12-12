@@ -1,10 +1,9 @@
-"""Interface de revisão em uma única janela. O lote aprovado vira um plano HTML ou JSON e os PDFs
-permanecem no lugar.
-"""
-
+"""Revisão local de PDFs com exportação e movimentação opcional de lotes confirmados."""
 from __future__ import annotations
 
 import os
+import sqlite3
+from dataclasses import replace
 import re
 import sys
 import queue
@@ -16,7 +15,8 @@ from pathlib import Path
 
 from PIL import ImageTk
 
-from engine_v2 import available_ocr
+from engine_v2 import available_ocr, execute, preview_undo, undo_last
+from desktop_actions import ConfirmPaths, movement_plan, show_info
 from review_plan import save_plan, scan
 
 
@@ -42,6 +42,7 @@ class App:
         self.status = tk.StringVar(value="Selecione a pasta e clique em Analisar.")
         self.events = queue.Queue()
         self.items = []
+        self.history = []
         self.folders = []
         self.current = None
         self.drafts = {}
@@ -61,6 +62,11 @@ class App:
         root = self.root
         root.minsize(1000, 650)
         root.configure(bg="#eef2f6")
+        self.menu = tk.Menu(root, tearoff=False)
+        self.menu.add_command(label="Sobre", command=lambda: show_info(root))
+        self.menu.add_command(label="Licenças", command=lambda: show_info(root, True))
+        root.configure(menu=self.menu)
+        root.bind("<Control-z>", self._undo_review)
         root.protocol("WM_DELETE_WINDOW", self._close)
         self.complete = False
         self.font = "Segoe UI" if os.name == "nt" else "DejaVu Sans"
@@ -76,8 +82,8 @@ class App:
                   foreground=[("disabled", "#54697c")])
         style.configure("Treeview", rowheight=44, borderwidth=0, background="white",
                         fieldbackground="white")
-        style.map("Treeview", background=[("selected", "#d5f2ed")],
-                  foreground=[("selected", "#074f49")])
+        style.map("Treeview", background=[("selected", "#234968")],
+                  foreground=[("selected", "#ffffff")])
         style.configure("Treeview.Heading", font=(self.font, 9, "bold"), padding=(5, 9),
                         background="#edf2f7", foreground="#42566b", relief="flat")
         style.configure("TEntry", padding=7)
@@ -95,7 +101,7 @@ class App:
                  bg="#132c43", fg="white").pack(side="left", padx=10)
         tk.Label(header, text="Revisão de PDFs", bg="#132c43",
                  fg="#bdd1e2", font=(self.font, 10)).pack(side="left", padx=10)
-        tk.Label(header, text="Somente sugestões  ·  Arquivos preservados", bg="#132c43",
+        tk.Label(header, text="Revise e confirme antes de mover", bg="#132c43",
                  fg="#82e5d0", font=(self.font, 10)).pack(side="right")
 
         # A pasta é somente leitura na tela para evitar trocar a origem sem confirmar.
@@ -125,10 +131,16 @@ class App:
         # O rodapé mostra o estado do lote inteiro, mesmo durante uma busca.
         footer = ttk.Frame(root, padding=(18, 10))
         footer.pack(side="bottom", fill="x")
-        self.save_button = ttk.Button(footer, style="Primary.TButton", command=self._save)
-        self.save_button.pack(side="right")
+        self.undo_button = ttk.Button(footer, text="Desfazer revisão", command=self._undo_review)
+        self.undo_button.pack(side="left")
+        self.restore_button = ttk.Button(footer, text="Desfazer movimento", command=self._undo_move)
+        self.restore_button.pack(side="left", padx=6)
+        self.move_button = ttk.Button(footer, style="Primary.TButton", command=self._move)
+        self.move_button.pack(side="right")
+        self.save_button = ttk.Button(footer, command=self._save)
+        self.save_button.pack(side="right", padx=6)
         self.cancel_button = ttk.Button(footer, text="Cancelar", command=self._cancel)
-        ttk.Label(footer, textvariable=self.status, wraplength=510).pack(side="left", padx=14)
+        ttk.Label(footer, textvariable=self.status, wraplength=275).pack(side="left", padx=5)
         self.progress = ttk.Progressbar(footer, length=115, mode="determinate")
 
         area = tk.Frame(root, bg="#eef2f6")
@@ -155,7 +167,7 @@ class App:
             button.pack(side="left", fill="x", expand=True, padx=(0, 3))
             self.tabs[key] = button
         # Cada linha usa o índice original como identificador, mesmo depois da filtragem.
-        self.table = ttk.Treeview(left, columns=("file", "target", "state"), show="headings", selectmode="browse")
+        self.table = ttk.Treeview(left, columns=("file", "target", "state"), show="headings", selectmode="extended")
         for key, title, width in (("file", "Arquivo", 180), ("target", "Pasta sugerida", 140), ("state", "Decisão", 125)):
             self.table.heading(key, text=title, anchor="w")
             self.table.column(key, width=width, minwidth=95, stretch=key != "state")
@@ -164,7 +176,14 @@ class App:
         bar.grid(row=2, column=1, sticky="ns")
         self.table.configure(yscrollcommand=bar.set)
         self.table.tag_configure("stripe", background="#f6f9fc")
-        self.table.tag_configure("approved", foreground="#086957")
+        self.table.tag_configure("approved", foreground="#085639", background="#d4f5e1")
+        self.table.tag_configure("kept", foreground="#204f82", background="#e0efff")
+        self.table.tag_configure("moved", foreground="#593693", background="#eee5fc")
+        self.table.tag_configure("draft", foreground="#784700", background="#fff0ca")
+        self.table.tag_configure("matched", foreground="#176040", background="#eaf8ec")
+        self.table.bind("<Control-a>", self._select_visible)
+        ttk.Label(left, text="Em Aprovados, selecione com Ctrl ou Shift. Ctrl+A seleciona os visíveis.",
+                  foreground="#42566b", wraplength=470).grid(row=3, column=0, sticky="w", pady=(6, 0))
         self.table.tag_configure("blocked", foreground="#a64224")
         self.table.bind("<<TreeviewSelect>>", self._details)
         self.table.bind("<Double-1>", lambda _: self.selector.focus_set())
@@ -229,7 +248,7 @@ class App:
         a consulta periódica à fila.
         """
         if self.saving:
-            self.status.set("Aguarde a gravação do plano antes de fechar.")
+            self.status.set("Aguarde a conclusão da operação antes de fechar.")
         elif self.running:
             self._cancel()
         elif self._can_reset():
@@ -262,6 +281,7 @@ class App:
         documentos no disco.
         """
         self.items.clear()
+        self.history.clear()
         self.drafts.clear()
         self.current = None
         self.dirty = self.complete = False
@@ -337,10 +357,19 @@ class App:
             while True:
                 event, value = self.events.get_nowait()
                 # O estado deixa de ser pendente somente após o retorno bem-sucedido da gravação.
+                if event == "files":
+                    self._file_result(value)
+                    continue
+                if event == "file_error":
+                    self.saving = False
+                    self._busy(False)
+                    self.status.set("Operação interrompida. Confira a pasta e o histórico.")
+                    messagebox.showerror("Operação interrompida", value)
+                    continue
                 if event == "saved":
                     self.saving = False
                     self._busy(False)
-                    self.dirty = False
+                    self.dirty = bool(self.drafts)
                     self.status.set(f"Plano salvo em {value}. PDFs preservados.")
                     continue
                 if event == "save_error":
@@ -373,12 +402,15 @@ class App:
         self.poll_id = self.root.after(100, self._poll)
 
     def _summary(self):
-        """Conta decisões em todos os filtros. Libera a confirmação apenas quando o lote contém
-        itens e todos foram revisados.
-        """
-        pending = sum(item.state == "Revisar" for item in self.items)
-        self.save_button.configure(text=f"Confirmar lote  ·  {len(self.items)-pending}/{len(self.items)}",
-                                      state="normal" if self.items and not pending and not self.running else "disabled")
+        """Habilita ações independentes para a seleção, o histórico e o conjunto revisado."""
+        count = len(self._selected_batch())
+        ready = sum(item.state in ("Aprovados", "Manter") for item in self.items)
+        self.save_button.configure(text=f"Salvar plano ({ready})",
+                                   state="normal" if ready and not self.running else "disabled")
+        self.move_button.configure(text=f"Mover seleção ({count})",
+                                   state="normal" if count and not self.running else "disabled")
+        self.undo_button.configure(state="normal" if self.history and not self.running else "disabled")
+        self.restore_button.configure(state="normal" if self.folder.get() and not self.running else "disabled")
 
     def _refresh(self, preferred=None):
         """Reconstrói a tabela sem renumerar os documentos. Mantém a seleção visível ou escolhe o
@@ -393,16 +425,25 @@ class App:
         visible = []
         for index, item in enumerate(self.items):
             p = item.pdf
-            counts[item.state] += 1
+            if item.state in counts:
+                counts[item.state] += 1
             if tab not in ("Todos", item.state):
                 continue
             if query and query not in " ".join((p.source.name, p.current_folder, p.kind, item.folder,
                                                 item.title, item.filename, p.excerpt)).casefold():
                 continue
             tags = ["stripe"] if len(visible) % 2 else []
-            if item.state == "Aprovados":
-                tags.append("approved")
             label = "Aprovado" if item.state == "Aprovados" else item.state
+            if item.state == "Aprovados":
+                tags = ["approved"]
+            elif item.state == "Manter":
+                tags = ["kept"]
+            elif item.state == "Movidos":
+                tags, label = ["moved"], "Movido"
+            elif index in self.drafts and p.identity:
+                tags, label = ["draft"], "Editado"
+            elif p.identity and item.folder and p.source == Path(self.folder.get()) / item.folder / item.filename:
+                tags, label = ["matched"], "Já na pasta"
             if not p.identity and item.state == "Revisar":
                 label = "Sem leitura"
                 tags.append("blocked")
@@ -438,8 +479,9 @@ class App:
         edições durante essa troca.
         """
         selected = self.table.selection()
-        key = int(selected[0]) if selected else None
-        if event and key == self.current:
+        self._summary()
+        key = int(selected[0]) if len(selected) == 1 else None
+        if event and key is not None and key == self.current:
             return
         self.current = None
         item = self.items[key] if key is not None else None
@@ -465,7 +507,10 @@ class App:
                     self.detail.insert("end", label + "\n", "key")
                     self.detail.insert("end", value + "\n")
         else:
-            self.detail.insert("end", "Selecione um PDF para conferir o título, o assunto e as evidências da leitura.")
+            if len(selected) > 1:
+                self.detail.insert("end", f"{len(selected)} PDFs selecionados.\n\nSomente uma seleção de aprovados pode ser movida. Confira a lista antes de confirmar.")
+            else:
+                self.detail.insert("end", "Selecione um PDF para conferir as evidências.")
         self.detail.yview_moveto(0)
         self.detail.configure(state="disabled")
         self.current = key
@@ -473,6 +518,10 @@ class App:
             widget.configure(state="normal" if item and not self.running else "disabled")
         self.approve.configure(state="normal" if item and item.pdf.identity and not self.running else "disabled")
         self.title_button.configure(state="normal" if item and item.title and not self.running else "disabled")
+        if item and item.state == "Movidos":
+            for widget in (self.keep, self.original, self.name_entry, self.selector, self.approve, self.title_button):
+                widget.configure(state="disabled")
+        self.title_button.configure(text="Usar título encontrado" if item and item.title else "Sem título sugerido")
         self._folder_hint()
 
     def _folder_hint(self):
@@ -496,11 +545,13 @@ class App:
         if item.state != "Revisar":
             item.state = "Revisar"
             self._summary()
-            self.table.set(str(self.current), "state", "Revisar")
-            self.table.item(str(self.current), tags=())
             for tab, button in self.tabs.items():
                 count = sum(tab == "Todos" or row.state == tab for row in self.items)
                 button.configure(text=f"{tab}  {count}")
+
+        if item.pdf.identity and self.table.exists(str(self.current)):
+            self.table.set(str(self.current), "state", "Editado")
+            self.table.item(str(self.current), tags=("draft",))
 
     def _original(self):
         """Repõe no campo de edição o nome exato do arquivo de origem, inclusive a extensão."""
@@ -531,7 +582,8 @@ class App:
                     page.close()
             frame.thumbnail((355, max(80, self.detail.winfo_height()-10)))
             self.image.image = ImageTk.PhotoImage(frame)
-            self.image.configure(image=self.image.image)
+            self.image.configure(image=self.image.image, compound="top", wraplength=340,
+                                 text=self.items[self.current].title or "Sem título sugerido")
             self.image.grid(row=1, column=0, columnspan=3, sticky="nsew", pady=10)
             self.inspect.configure(text=f"Página {number} · Voltar")
         except Exception as error:
@@ -553,7 +605,10 @@ class App:
         os filtros permitem.
         """
         index = self.current
+        if index is None or self.running:
+            return
         item = self.items[index]
+        previous = replace(item)
         root = Path(self.folder.get())
         try:
             if approve:
@@ -563,6 +618,7 @@ class App:
         except (ValueError, OSError) as error:
             self.status.set(str(error))
             return
+        self.history.append((index, previous, self.drafts.get(index)))
         self.dirty = True
         # A decisão substitui o rascunho. A busca pelo próximo item volta ao início se necessário.
         self.drafts.pop(index, None)
@@ -577,7 +633,118 @@ class App:
         else:
             self.filter.set("Todos")
             self.search.set("")
-            self.status.set("Revisão completa. Confirme o lote para salvar as sugestões.")
+            self.status.set("Revisão completa. Salve o plano ou selecione aprovados para mover.")
+
+    def _select_visible(self, event=None):
+        """Seleciona só as linhas visíveis para que a busca delimite o lote."""
+        self.table.selection_set(*self.table.get_children())
+        return "break"
+
+    def _undo_review(self, event=None):
+        """Reabre a decisão anterior, incluindo o texto digitado antes de aprovar ou manter."""
+        if self.running or not self.history:
+            return "break"
+        index, previous, draft = self.history.pop()
+        self.items[index] = previous
+        if draft is None:
+            self.drafts.pop(index, None)
+        else:
+            self.drafts[index] = draft
+        self.dirty = True
+        self.search.set("")
+        self.filter.set("Todos")
+        self._refresh(index)
+        self.status.set("Decisão desfeita. Confira o documento selecionado.")
+        return "break"
+
+    def _selected_batch(self):
+        """Exclui as demais linhas do lote e impede misturar pendentes com aprovados."""
+        selected = [self.items[int(key)] for key in self.table.selection()]
+        return selected if all(row.state == "Aprovados" for row in selected) else []
+
+    def _move(self):
+        """Pede a conferência de cada caminho antes de passar as cópias aprovadas ao executor."""
+        if self.running:
+            return
+        root = Path(self.folder.get()).resolve()
+        try:
+            commands = movement_plan(root, self._selected_batch())
+        except (ValueError, OSError) as error:
+            messagebox.showerror("Confira os destinos", str(error))
+            return
+        if not commands:
+            self.status.set("Selecione PDFs aprovados cujo nome ou pasta precisa mudar.")
+            return
+        pairs = [(p.source, root / p.subject / p.proposed_name) for p in commands]
+        if ConfirmPaths(self.root, root, pairs, "Mover").result:
+            self._file_task(lambda: execute(root, commands), "Movendo PDFs…")
+
+    def _undo_move(self):
+        """Fixa a última sessão compatível com a raiz para restaurar somente o lote exibido."""
+        if self.running or not self.folder.get():
+            return
+        root = Path(self.folder.get()).resolve()
+        try:
+            plan = preview_undo(root)
+        except (OSError, RuntimeError, sqlite3.Error) as error:
+            messagebox.showerror("Histórico indisponível", str(error))
+            return
+        if not plan:
+            self.status.set("Não há movimentos para desfazer nesta pasta.")
+            return
+        pairs = [(move.current, move.original) for move in plan.moves]
+        if ConfirmPaths(self.root, root, pairs, "Restaurar").result:
+            self._file_task(lambda: undo_last(plan=plan), "Restaurando PDFs…")
+
+    def _file_task(self, operation, message):
+        """Executa o lote confirmado fora do Tk e bloqueia alterações até o retorno do histórico."""
+        self.saving = True
+        self._busy(True)
+        self.cancel_button.pack_forget()
+        self.progress.pack_forget()
+        self.status.set(message)
+
+        def work():
+            """Entrega resultados parciais e falhas à fila da interface."""
+            try:
+                self.events.put(("files", operation()))
+            except Exception as exc:
+                self.events.put(("file_error", str(exc)))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _file_result(self, result):
+        """Atualiza só os caminhos confirmados pelo histórico e preserva as demais revisões."""
+        restoring = "restored" in result
+        changes = result["restored_paths" if restoring else "moved_paths"]
+        changed = set()
+        for index, item in enumerate(self.items):
+            source = item.pdf.source
+            if source not in changes:
+                continue
+            target = changes[source]
+            changed.add(index)
+            self.drafts.pop(index, None)
+            item.pdf.source = target
+            item.pdf.original_name = target.name
+            item.pdf.current_folder = target.parent.relative_to(Path(self.folder.get())).as_posix()
+            item.filename = target.name
+            item.folder = "" if item.pdf.current_folder == "." else item.pdf.current_folder
+            item.state = "Revisar" if restoring else "Movidos"
+        self.history = [entry for entry in self.history if entry[0] not in changed]
+        if not self.drafts and not any(row.state in ("Aprovados", "Manter") for row in self.items):
+            self.dirty = False
+        self.saving = False
+        self._busy(False)
+        if restoring:
+            message = f"Restaurados: {len(changes)} · Bloqueados: {result['blocked']}"
+            if len(changes) > len(changed):
+                message += " · Reanalise para atualizar a lista."
+        else:
+            message = f"Movidos: {len(changes)} · Ignorados: {result['skipped']} · Falhas: {result['failed']}"
+        self.status.set(message)
+        if result.get("errors"):
+            messagebox.showwarning("Confira o resultado", message + "\n\n" + "\n".join(result["errors"][:8]))
 
     def _save(self):
         """Solicita o destino do plano e inicia a gravação em segundo plano. Cancelar o seletor
@@ -596,11 +763,11 @@ class App:
         self.status.set("Conferindo os arquivos e salvando o plano…")
 
         def export():
-            """Grava a lista inteira e comunica o resultado à janela, distinguindo nome ocupado de
+            """Grava os itens revisados e comunica o resultado à janela, distinguindo nome ocupado de
             outras falhas.
             """
             try:
-                save_plan(root, self.items, Path(output))
+                save_plan(root, [row for row in self.items if row.state in ("Aprovados", "Manter")], Path(output))
             except FileExistsError:
                 self.events.put(("save_error", "Escolha outro nome para preservar o plano existente."))
             except Exception as error:

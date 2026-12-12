@@ -183,6 +183,38 @@ class SuggestionTests(unittest.TestCase):
                  lambda name, page, total: seen.append(page))
         self.assertEqual(seen, [1, 2, 3])
 
+    def test_credential_heading_and_diploma(self):
+        """Combina cabeçalho fragmentado e corpo do certificado sem usar nomes de participantes."""
+        from progressive_reader import credential_title
+        raw = ("XY, DISCIPLINA CULTURAL\nAB) DEEDUCACAO\nE ARTE\n\n"
+               "A instituição certifica que\nPESSOA FICTÍCIA\n"
+               "participou da Disciplina Cultural de Educacao, no período indicado.")
+        self.assertEqual(credential_title(raw), "Certificado - Disciplina Cultural de Educacao e Arte")
+        self.assertEqual(credential_title("DIPLOMA\nConfere o grau de Bacharel em Letras."),
+                         "Diploma - Bacharel em Letras")
+        self.assertFalse(credential_title("O edital exige cópia do diploma."))
+
+    def test_partial_batch_and_undo(self):
+        """Move um e vinte aprovados em sessões isoladas sem mover o PDF pendente."""
+        from desktop_actions import movement_plan
+        from engine_v2 import execute, preview_undo, undo_last
+        for n in range(22):
+            pdf(self.root / f"doc{n:02}.pdf", "Manual de instalação")
+        rows = self.read()
+        db = self.root / "teste.db"
+        for item in rows[:21]:
+            item.approve(self.root, "Manuais", item.filename)
+        with self.assertRaises(ValueError):
+            movement_plan(self.root, rows)
+        for group in (rows[:1], rows[1:21]):
+            result = execute(self.root, movement_plan(self.root, group), db)
+            self.assertEqual(len(result["moved_paths"]), len(group))
+            self.assertTrue(rows[-1].pdf.source.exists())
+        for size in (20, 1):
+            result = undo_last(db, plan=preview_undo(self.root, db))
+            self.assertEqual(len(result["restored_paths"]), size)
+        self.assertEqual(len(list(self.root.glob("*.pdf"))), 22)
+
     def test_full_desktop_flow(self):
         """Aciona os controles do Tk, revisa dois itens e verifica o plano salvo e os bytes de
         todos os originais.
@@ -204,16 +236,36 @@ class SuggestionTests(unittest.TestCase):
             window.update()
             time.sleep(.01)
         self.assertFalse(ui.running)
+        self.assertEqual(ui.menu.entrycget(0, "label"), "Sobre")
+        self.assertEqual(ui.menu.entrycget(1, "label"), "Licenças")
         self.assertEqual(ui.filename.get(), "a.pdf")
         ui.inspect.invoke()
         self.assertTrue(ui.image.image)
         ui.inspect.invoke()
         ui.title_button.invoke()
         self.assertEqual(ui.filename.get(), "Manual de instalação.pdf")
+        self.assertIn("draft", ui.table.item("0", "tags"))
         ui.approve.invoke()
         window.update()
         self.assertEqual(ui.filename.get(), "b.pdf")
-        self.assertTrue(ui.save_button.instate(["disabled"]))
+        self.assertIn("approved", ui.table.item("0", "tags"))
+        ui.undo_button.invoke()
+        window.update()
+        self.assertEqual(ui.items[0].state, "Revisar")
+        self.assertEqual(ui.filename.get(), "Manual de instalação.pdf")
+        ui.approve.invoke()
+        window.update()
+        ui.table.selection_set("0")
+        window.update()
+        self.assertTrue(ui.move_button.instate(["!disabled"]))
+        with patch("app_v2.ConfirmPaths") as dialog:
+            dialog.return_value.result = False
+            ui.move_button.invoke()
+            dialog.assert_called_once()
+        self.assertTrue((self.root / "a.pdf").exists())
+        ui.table.selection_set("1")
+        window.update()
+        self.assertTrue(ui.save_button.instate(["!disabled"]))
         ui.keep.invoke()
         window.update()
         self.assertTrue(ui.save_button.instate(["!disabled"]))

@@ -1,6 +1,6 @@
 # DocOrganizer · revisão de PDFs
 
-Aplicativo local para Windows. A tela principal sugere uma organização e salva um plano. O usuário faz as alterações de arquivos manualmente. O aplicativo funciona sem conta, rede ou serviços de IA.
+Aplicativo local para Windows. A tela permite revisar sugestões, salvar um plano e mover apenas os PDFs aprovados e selecionados após confirmação. O aplicativo funciona sem conta, rede ou serviços de IA.
 
 ## Uso
 
@@ -8,10 +8,12 @@ Aplicativo local para Windows. A tela principal sugere uma organização e salva
 2. Clique em **Analisar PDFs**. O leitor procura um título e um tema página por página. Ele para ao encontrar ambos ou ao chegar ao fim. Documentos longos sem pistas e digitalizações podem levar mais tempo. O cancelamento descarta a análise parcial.
 3. Selecione um documento, confira a justificativa e use **Ver página** para olhar a página do título. Quando a fonte é um metadado, a prévia mostra a primeira página. **Abrir PDF** usa o leitor do sistema.
 4. O nome original é o padrão. Use **Usar título encontrado** se concordar ou digite outro nome. Escolha uma pasta existente ou escreva uma sugestão nova. Para subpastas, use uma barra, como em Faculdade/Matemática.
-5. **Aprovar e avançar** registra a sugestão em memória. **Manter** registra que o PDF deve permanecer como está. Confira todos os itens. O contador inclui documentos ocultos pelos filtros.
-6. **Confirmar lote** grava um arquivo novo em HTML, para abrir no navegador, ou JSON, para consulta estruturada. Se o arquivo de saída já existir, escolha outro nome. Os planos contêm caminhos locais e devem ser mantidos em privado. A revisão em andamento fica na memória até a exportação.
+5. **Editado** em amarelo indica um ajuste ainda sem aprovação. **Aprovar e avançar** marca o item em verde. **Manter** marca em azul. O verde-claro indica que a pasta sugerida já corresponde à atual. O roxo indica uma movimentação concluída.
+6. Em **Aprovados**, selecione um arquivo, use Ctrl para escolher vários, Shift para um intervalo ou Ctrl+A para os visíveis. **Mover seleção** exibe os caminhos antes de confirmar. Os demais PDFs ficam na fila. Se o nome já estiver ocupado, o original é preservado.
+7. **Desfazer revisão** (Ctrl+Z) recupera a decisão anterior. **Desfazer movimento** apresenta a última sessão compatível com a pasta para restaurar os arquivos. Confira a lista antes de confirmar.
+8. **Salvar plano** exporta os aprovados e mantidos de todos os filtros para HTML ou JSON. A exportação deixa os documentos no lugar. Os caminhos são privados.
 
-A interface não move, renomeia, cria pastas de destino ou desfaz sessões antigas. O motor da v2 permanece para testes e compatibilidade. O histórico de títulos pendentes da v2 é consultado como sugestão. A análise de referência da v2 continua disponível em `baseline_v2.py`.
+No menu superior esquerdo, **Sobre** e **Licenças** abrem as informações e os avisos de terceiros. Para certificados digitalizados, ative o OCR. Confira o título proposto e clique em **Usar título encontrado** para substituir o nome na revisão.
 
 ## Como encontrar cada parte do código
 
@@ -24,7 +26,7 @@ Cada arquivo Python começa com um resumo. Logo após cada declaração de class
 | Procura de título e tema | [progressive_reader.py](progressive_reader.py) | `read_pdf` continua enquanto faltar uma das duas pistas. `candidate_title` filtra as linhas de texto. |
 | Leitura de imagens | [local_ocr.py](local_ocr.py) e [book_preview.py](book_preview.py) | `available_ocr` identifica idiomas. `render` gera uma imagem da página. O piloto `inspect_book` possui seus próprios limites. |
 | Escolha do assunto | [subject_classifier.py](subject_classifier.py) | `classify_kind` identifica o contexto, `classify` pontua matérias e `FolderModel` compara exemplos locais. |
-| Integridade e histórico | [engine_v2.py](engine_v2.py) | `stability_token` identifica o arquivo. `execute` e `undo_last` pertencem ao fluxo histórico de movimentação. |
+| Integridade e histórico | [engine_v2.py](engine_v2.py) | `stability_token` identifica o arquivo. `execute` e `undo_last` registram movimentos e restaurações. [desktop_actions.py](desktop_actions.py) prepara a seleção e mostra a confirmação. |
 | Confirmação da revisão | [review_plan.py](review_plan.py) | `Review.approve` e `Review.keep` registram decisões em memória. `save_plan` verifica o lote e grava o HTML ou JSON. |
 | Diagnóstico por amostragem | [adaptive_analysis.py](adaptive_analysis.py) | `page_plan` escolhe até 16 páginas no modo de diagnóstico. A tela usa o leitor progressivo. |
 | Medição de erros | [baseline_v2.py](baseline_v2.py) e [review_baseline.py](review_baseline.py) | O primeiro gera o inventário da v2. O segundo compara suas decisões automáticas com os rótulos revisados. |
