@@ -29,7 +29,7 @@ class App:
         eventos do Tk.
         """
         self.root = root
-        root.title("DocOrganizer 2 — Organização de PDFs")
+        root.title("DocOrganizer 3.0.0 — Organização de PDFs")
         root.geometry(f"{min(1280, root.winfo_screenwidth()-30)}x{min(780, root.winfo_screenheight()-85)}")
         icon = (Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "assets" / "docorganizer.ico")
         if os.name == "nt" and icon.exists():

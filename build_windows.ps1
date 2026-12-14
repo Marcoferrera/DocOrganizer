@@ -1,18 +1,25 @@
-# Compila o aplicativo a partir da pasta do projeto no Windows.
+﻿# Compila o aplicativo a partir da pasta do projeto no Windows.
+param([string]$PythonExecutable)
+
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 
-# Cria o ambiente isolado só quando ainda falta o interpretador local.
-if (-not (Test-Path -LiteralPath '.venv\Scripts\python.exe')) {
-    python -m venv .venv
+# Use o Python informado ou prepare o ambiente isolado do projeto.
+if (-not $PythonExecutable) {
+    $PythonExecutable = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $PythonExecutable)) {
+        python -m venv .venv
+        if ($LASTEXITCODE -ne 0) { throw 'Falha ao criar o ambiente virtual.' }
+    }
+    & $PythonExecutable -m pip install -r requirements-v2.txt
+    if ($LASTEXITCODE -ne 0) { throw 'Falha ao instalar dependencias.' }
 }
-& '.venv\Scripts\python.exe' -m pip install -r requirements-v2.txt
 # Executa todos os testes descobertos antes de gerar a distribuição.
-& '.venv\Scripts\python.exe' -m unittest discover -p 'test*.py' -v
+& $PythonExecutable -m unittest discover -p 'test*.py' -v
 if ($LASTEXITCODE -ne 0) { throw 'Os testes falharam.' }
 
 # Empacota a interface em uma pasta com executável e ícone.
-& '.venv\Scripts\python.exe' -m PyInstaller --noconfirm --clean --windowed --onedir --name DocOrganizer2 --icon assets\docorganizer.ico --add-data 'assets\docorganizer.ico;assets' app_v2.py
+& $PythonExecutable -m PyInstaller --noconfirm --clean --windowed --onedir --name DocOrganizer2 --icon assets\docorganizer.ico --add-data 'assets\docorganizer.ico;assets' app_v2.py
 if ($LASTEXITCODE -ne 0) { throw 'Falha ao criar o executável.' }
 
 # Usa a instalação local do Tesseract para incluir o executável e as bibliotecas.
@@ -39,15 +46,15 @@ Get-ChildItem -LiteralPath (Join-Path $ocrSource 'doc') -File | Where-Object { $
 # Reúne as licenças distribuídas com os componentes Python selecionados.
 $runtimeLicenses = Join-Path $PSScriptRoot 'dist\DocOrganizer2\licenses'
 New-Item -ItemType Directory -Force -Path $runtimeLicenses | Out-Null
-$sitePackages = Join-Path $PSScriptRoot '.venv\Lib\site-packages'
-Get-ChildItem -LiteralPath $sitePackages -Directory |
-    Where-Object { $_.Name -match '^(pypdfium2|Pillow|pytesseract)-.*\.dist-info$' } |
-    ForEach-Object {
-        $licenseSource = Join-Path $_.FullName 'licenses'
-        if (Test-Path -LiteralPath $licenseSource) {
-            Copy-Item -LiteralPath $licenseSource -Destination (Join-Path $runtimeLicenses $_.Name) -Recurse -Force
-        }
+foreach ($package in @('pypdfium2', 'Pillow', 'pytesseract', 'packaging')) {
+    $licenseSource = & $PythonExecutable -c 'import sys; from importlib.metadata import distribution; d = distribution(sys.argv[1]); entry = next(p for p in d.files if p.parts[0].endswith(".dist-info") and (p.parts[1:2] == ("licenses",) or p.name == "LICENSE")); print(d.locate_file(entry.parts[0]) / entry.parts[1])' $package
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $licenseSource)) {
+        throw "Licencas ausentes no pacote $package."
     }
+    $packageTarget = Join-Path $runtimeLicenses $package
+    New-Item -ItemType Directory -Force -Path $packageTarget | Out-Null
+    Copy-Item -LiteralPath $licenseSource -Destination $packageTarget -Recurse -Force
+}
 
 # O Inno Setup transforma a pasta gerada em um instalador para o usuário atual.
 $compiler = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'

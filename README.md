@@ -1,6 +1,12 @@
-# DocOrganizer · revisão de PDFs
+# DocOrganizer 3.0.0 · revisão de PDFs
 
 Aplicativo local para Windows. A tela permite revisar sugestões, salvar um plano e mover apenas os PDFs aprovados e selecionados após confirmação. O aplicativo funciona sem conta, rede ou serviços de IA.
+
+## Escopo da versão
+
+A distribuição Windows x64 abre a tela de revisão de PDFs e inclui OCR local em português e inglês. O fluxo cobre leitura, justificativa, prévia, edição de pasta e nome, aprovação por arquivo, exportação HTML/JSON e movimentação de uma seleção aprovada após confirmação. O SQLite registra os movimentos e permite restaurar a última sessão da pasta. O plano exportado pode ser consultado separadamente. A revisão em andamento fica em memória.
+
+O instalador usa o perfil do usuário e inclui um desinstalador. A versão se concentra em PDFs. A análise usa heurísticas, com conferência humana para títulos e destinos. Scripts de auditoria e testes continuam no repositório como ferramentas de desenvolvimento. Os contratos antigos de `models.py` foram removidos porque o aplicativo usa `Proposal` e `Review`.
 
 ## Uso
 
@@ -31,7 +37,6 @@ Cada arquivo Python começa com um resumo. Logo após cada declaração de class
 | Diagnóstico por amostragem | [adaptive_analysis.py](adaptive_analysis.py) | `page_plan` escolhe até 16 páginas no modo de diagnóstico. A tela usa o leitor progressivo. |
 | Medição de erros | [baseline_v2.py](baseline_v2.py) e [review_baseline.py](review_baseline.py) | O primeiro gera o inventário da v2. O segundo compara suas decisões automáticas com os rótulos revisados. |
 | Material de teste | [validation](validation) e [test_review_plan.py](test_review_plan.py) | Os scripts de validação preparam exemplos e relatórios. Os arquivos `test_*.py` descrevem o resultado esperado de cada cenário. |
-| Estruturas antigas | [models.py](models.py) | Contratos de versões anteriores. O fluxo atual usa `Proposal` e `Review`. |
 | Preparação para Windows | [requirements-v2.txt](requirements-v2.txt), [build_windows.ps1](build_windows.ps1) e [installer.iss](installer.iss) | Dependências, testes, empacotamento do programa e montagem do instalador. |
 
 **Exemplo de leitura do código.** Se um PDF tem título na página 18 e assunto na 27, comece pelo teste `test_late_title_and_theme`. Abra `read_pdf` para acompanhar a busca. Em seguida, veja como `prepare` preserva o nome original e como `_use_title` copia a alternativa para o campo editável.
