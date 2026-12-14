@@ -19,7 +19,7 @@ if (-not $PythonExecutable) {
 if ($LASTEXITCODE -ne 0) { throw 'Os testes falharam.' }
 
 # Empacota a interface em uma pasta com executável e ícone.
-& $PythonExecutable -m PyInstaller --noconfirm --clean --windowed --onedir --name DocOrganizer2 --icon assets\docorganizer.ico --add-data 'assets\docorganizer.ico;assets' app_v2.py
+& $PythonExecutable -m PyInstaller --noconfirm --clean --windowed --onedir --exclude-module numpy --name DocOrganizer2 --icon assets\docorganizer.ico --add-data 'assets\docorganizer.ico;assets' app_v2.py
 if ($LASTEXITCODE -ne 0) { throw 'Falha ao criar o executável.' }
 
 # Usa a instalação local do Tesseract para incluir o executável e as bibliotecas.

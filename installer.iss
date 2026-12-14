@@ -1,6 +1,6 @@
 ﻿; Nome e versão usados no instalador e na lista de aplicativos do Windows.
-#define AppName "DocOrganizer"
-#define AppVersion "3.0.0"
+#define AppName "Docorganizer"
+#define AppVersion "3.0.1"
 
 ; Instala por usuário, define a pasta de saída e mantém o identificador de atualização.
 [Setup]
@@ -10,7 +10,7 @@ AppVersion={#AppVersion}
 DefaultDirName={localappdata}\Programs\DocOrganizer2
 DefaultGroupName={#AppName}
 OutputDir=dist\installer
-OutputBaseFilename=DocOrganizer-3.0.0-Setup
+OutputBaseFilename=Docorganizer-3.0.1-Setup
 Compression=lzma2
 SolidCompression=yes
 PrivilegesRequired=lowest
@@ -32,8 +32,8 @@ Source: "THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 
 ; Fixa um atalho no menu Iniciar e vincula o atalho da área de trabalho à opção abaixo.
 [Icons]
-Name: "{group}\DocOrganizer"; Filename: "{app}\DocOrganizer2.exe"
-Name: "{autodesktop}\DocOrganizer"; Filename: "{app}\DocOrganizer2.exe"; Tasks: desktopicon
+Name: "{group}\Docorganizer"; Filename: "{app}\DocOrganizer2.exe"
+Name: "{autodesktop}\Docorganizer"; Filename: "{app}\DocOrganizer2.exe"; Tasks: desktopicon
 
 ; O atalho da área de trabalho depende de escolha explícita.
 [Tasks]
@@ -41,4 +41,4 @@ Name: "desktopicon"; Description: "Criar atalho na área de trabalho"; GroupDesc
 
 ; Oferece abrir a interface ao final da instalação interativa.
 [Run]
-Filename: "{app}\DocOrganizer2.exe"; Description: "Abrir DocOrganizer"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\DocOrganizer2.exe"; Description: "Abrir Docorganizer"; Flags: nowait postinstall skipifsilent

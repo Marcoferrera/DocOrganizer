@@ -1,4 +1,4 @@
-# DocOrganizer 3.0.0 · revisão de PDFs
+# Docorganizer 3.0.1 · revisão de PDFs
 
 Aplicativo local para Windows. A tela permite revisar sugestões, salvar um plano e mover apenas os PDFs aprovados e selecionados após confirmação. O aplicativo funciona sem conta, rede ou serviços de IA.
 
@@ -55,4 +55,4 @@ Use Python 3.12 x64 com Tk, instale `python -m pip install -r requirements-v2.tx
 
 ## Licença
 
-O código do DocOrganizer é distribuído sob a licença [MIT](LICENSE). O instalador contém componentes com licenças próprias; veja [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+O código do Docorganizer é distribuído sob a licença [MIT](LICENSE). O instalador contém componentes com licenças próprias; veja [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

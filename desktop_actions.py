@@ -47,12 +47,12 @@ def notices():
 def show_info(root, licenses=False):
     """Abre a aba escolhida com informações do aplicativo ou licenças em texto selecionável."""
     window = tk.Toplevel(root)
-    window.title("DocOrganizer")
+    window.title("Docorganizer")
     window.transient(root)
     window.geometry("640x460")
     tabs = ttk.Notebook(window)
     tabs.pack(fill="both", expand=True, padx=14, pady=14)
-    about = ("DocOrganizer 3.0.0\nMarco Ferrera\n\n"
+    about = ("Docorganizer 3.0.1\nMarco Ferrera\n\n"
              "Organização local de PDFs para Windows.\n\n"
              "Analise a pasta, confira o título e o destino de cada PDF e aprove as sugestões. "
              "Use a aba Aprovados para selecionar um ou mais arquivos com Ctrl ou Shift. "

@@ -13,7 +13,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from pathlib import Path
 
-from PIL import ImageTk
+from PIL import Image, ImageTk
 
 from engine_v2 import available_ocr, execute, preview_undo, undo_last
 from desktop_actions import ConfirmPaths, movement_plan, show_info
@@ -29,9 +29,10 @@ class App:
         eventos do Tk.
         """
         self.root = root
-        root.title("DocOrganizer 3.0.0 — Organização de PDFs")
+        root.title("Docorganizer 3.0.1 — Organização de PDFs")
         root.geometry(f"{min(1280, root.winfo_screenwidth()-30)}x{min(780, root.winfo_screenheight()-85)}")
         icon = (Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "assets" / "docorganizer.ico")
+        self.icon_path = icon
         if os.name == "nt" and icon.exists():
             root.iconbitmap(str(icon))
         self.folder = tk.StringVar(value=str(Path.home() / "Desktop" / "PDF") if (Path.home() / "Desktop" / "PDF").is_dir() else "")
@@ -92,12 +93,11 @@ class App:
                         borderwidth=0, thickness=4)
         header = tk.Frame(root, bg="#132c43", padx=22, pady=13)
         header.pack(fill="x")
-        logo = tk.Canvas(header, width=36, height=32, bg="#132c43", highlightthickness=0)
-        logo.pack(side="left")
-        logo.create_polygon(1, 4, 13, 4, 18, 9, 33, 9, 33, 28, 1, 28, fill="#65d9bf")
-        logo.create_rectangle(6, 12, 29, 24, fill="white", outline="")
-        logo.create_polygon(1, 16, 36, 16, 32, 29, 1, 29, fill="#16ac98")
-        tk.Label(header, text="DocOrganizer", font=(self.font, 16, "bold"),
+        if self.icon_path.is_file():
+            with Image.open(self.icon_path) as icon_file:
+                self.header_icon = ImageTk.PhotoImage(icon_file.ico.getimage((32, 32)), master=root)
+            tk.Label(header, image=self.header_icon, bg="#132c43").pack(side="left")
+        tk.Label(header, text="Docorganizer", font=(self.font, 16, "bold"),
                  bg="#132c43", fg="white").pack(side="left", padx=10)
         tk.Label(header, text="Revisão de PDFs", bg="#132c43",
                  fg="#bdd1e2", font=(self.font, 10)).pack(side="left", padx=10)
@@ -752,7 +752,7 @@ class App:
         """
         output = filedialog.asksaveasfilename(title="Salvar sugestões · nenhum PDF será movido",
                                               defaultextension=".html", filetypes=[("Plano para abrir no navegador", "*.html"), ("Plano JSON", "*.json")],
-                                              initialfile="Plano-DocOrganizer")
+                                              initialfile="Plano-Docorganizer")
         if not output:
             return
         root = Path(self.folder.get())
