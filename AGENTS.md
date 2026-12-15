@@ -6,7 +6,9 @@ Desenvolver a versão 3 do organizador local e offline de PDFs para Windows. As 
 
 ## Estado atual
 
-- A branch principal contém a versão 2.2 e o diagnóstico somente leitura `baseline_v2.py`.
+- A branch `main` mantém a linha v3 do aplicativo. A [v3.0.1 publicada](https://github.com/Marcoferrera/DocOrganizer/releases/tag/v3.0.1) é o pacote de referência para testar a instalação no Windows; mudanças na `main` não atualizam esse instalador.
+- A [edição Debug de OCR](https://github.com/Marcoferrera/DocOrganizer/blob/feat/debug-ocr/docs/DEBUG-OCR.md) fica na branch `feat/debug-ocr`. Use-a para comparar a leitura com e sem OCR e analisar os relatórios, sem mover arquivos. Guarde os relatórios de teste fora do Git.
+- O [histórico da v1](docs/historico/README-v1.md), o [histórico da v2](docs/historico/README-v2.md) e o diagnóstico somente leitura `baseline_v2.py` documentam etapas anteriores. Não os use como guia para instalar a v3.
 - `engine_v2.py` impede movimentos se o PDF mudar após a análise e registra falhas.
 - A classificação adaptativa em `adaptive_analysis.py` produz `SEGURA`, mas esse estado não decide movimentos; o fluxo efetivo de execução passa por `subject_classifier.py` e `engine_v2.py`.
 - Os módulos executáveis da v1 foram removidos da árvore atual e permanecem apenas no histórico Git. Não use versões antigas deles para organizar documentos.
@@ -22,9 +24,7 @@ Desenvolver a versão 3 do organizador local e offline de PDFs para Windows. As 
 
 ## Próximas entregas
 
-1. Revisar um conjunto representativo de PDFs e medir erros dos movimentos automáticos atuais, sem publicar material privado.
-2. Introduzir decisões separadas de tipo, contexto e assunto, com uma política única `AUTO | REVIEW | DEFER | BLOCK`.
-3. Persistir um plano JSON auditável com identidade do arquivo, como única entrada do executor.
-4. Remover ou desativar os caminhos inseguros da v1, validar recuperação e desfazer, e então preparar o instalador Windows.
+1. Validar a v3.0.1 num Windows isolado e com usuário comum: instalar, ler um PDF digitalizado com OCR em português, mover apenas o aprovado, desfazer e desinstalar.
+2. Medir a qualidade das sugestões de título e destino contra uma revisão humana, sem publicar material privado.
 
-O movimento automático deve começar desligado por padrão na versão 3 até haver validação suficiente. Não publique um instalador antes dos testes de segurança e identidade do plano.
+Mantenha a aprovação explícita para mover arquivos. Antes de publicar outro instalador, confira a identidade dos PDFs antes da movimentação e teste a recuperação e o desfazer.
