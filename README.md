@@ -2,6 +2,12 @@
 
 Aplicativo local para Windows. A tela permite revisar sugestões, salvar um plano e mover apenas os PDFs aprovados e selecionados após confirmação. O aplicativo funciona sem conta, rede ou serviços de IA.
 
+## Instalação no Windows
+
+Use o instalador x64 `Docorganizer-3.0.1-Setup.exe` quando estiver disponível em [Releases](https://github.com/Marcoferrera/DocOrganizer/releases). Ele inclui o OCR local. Para compilar a partir do código, veja **Desenvolvimento no Windows** abaixo.
+
+O [Debug de OCR](https://github.com/Marcoferrera/DocOrganizer/blob/feat/debug-ocr/docs/DEBUG-OCR.md) é uma edição experimental separada. Consulte as [notas de versão](RELEASE_NOTES.md) e os manuais históricos da [v1](docs/historico/README-v1.md) e da [v2](docs/historico/README-v2.md).
+
 ## Escopo da versão
 
 A distribuição Windows x64 abre a tela de revisão de PDFs e inclui OCR local em português e inglês. O fluxo cobre leitura, justificativa, prévia, edição de pasta e nome, aprovação por arquivo, exportação HTML/JSON e movimentação de uma seleção aprovada após confirmação. O SQLite registra os movimentos e permite restaurar a última sessão da pasta. O plano exportado pode ser consultado separadamente. A revisão em andamento fica em memória.

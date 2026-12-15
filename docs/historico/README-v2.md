@@ -33,4 +33,4 @@ O instalador inclui o OCR local. Ele não modifica seus PDFs durante a instalaç
 
 ## Licença
 
-O código do DocOrganizer é distribuído sob a licença [MIT](LICENSE). O instalador contém componentes com licenças próprias; veja [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+O código do DocOrganizer é distribuído sob a licença [MIT](../../LICENSE). O instalador contém componentes com licenças próprias; veja [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).

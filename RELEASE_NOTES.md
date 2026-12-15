@@ -1,3 +1,17 @@
+# Docorganizer 3.0.1
+
+- Nome e ícone atualizados na interface e na distribuição Windows x64.
+- Instalador em português, com OCR local em português e inglês.
+- Remoção de arquivos obsoletos e de uma dependência opcional do pacote.
+
+# DocOrganizer 3.0.0
+
+- Revisão por documento, com prévia da evidência, sugestões de título e destino e exportação de plano.
+- Movimentação dos PDFs aprovados e selecionados após confirmação, com restauração da última sessão da pasta.
+- Leitura progressiva com suporte a diplomas, certificados e páginas digitalizadas.
+
+Os manuais da [v1](docs/historico/README-v1.md) e da [v2](docs/historico/README-v2.md) descrevem o comportamento das versões anteriores.
+
 # DocOrganizer 2.0.0
 
 Nova implementação focada na organização offline de PDFs por matéria ou categoria.
