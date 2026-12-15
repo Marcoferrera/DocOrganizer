@@ -163,4 +163,5 @@ def read_pdf(path: Path, use_ocr, cancel, progress, categories, folders):
         warnings.add("Sem texto legível")
     return dict(credential=bool(credential), text="\n".join(excerpts), title=title, title_source=title_source,
                 adaptive_subject=topic, evidence=reason, ocr_pages=scanned,
+                pages_examined=pages, total_pages=total,
                 warning=" · ".join([f"{pages} de {total} páginas lidas", f"{scanned} com OCR", *sorted(warnings)]))

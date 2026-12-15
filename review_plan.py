@@ -181,9 +181,10 @@ def save_plan(root, reviews, output):
         temporary.unlink(missing_ok=True)
 
 
-def scan(root, scope, ocr, cancel, progress):
+def scan(root, scope, ocr, cancel, progress, *, observe=None, use_history=True):
     """Combina leitura progressiva, classificação e títulos salvos. Devolve os itens revisáveis e
-    o índice de pastas para a janela.
+    o índice de pastas para a janela. O diagnóstico pode observar as métricas
+    e desativar o acesso ao histórico de títulos.
     """
     from engine_v2 import analyze, restore_titles
     from progressive_reader import read_pdf
@@ -203,7 +204,7 @@ def scan(root, scope, ocr, cancel, progress):
     proposals = analyze(root, ocr, cancel=cancel, scope=scope, reader=reader)
     if cancel():
         raise InterruptedError
-    items = prepare(restore_titles(proposals), folders)
+    items = prepare(restore_titles(proposals) if use_history else proposals, folders)
     for item in items:
         p = item.pdf
         data = evidence.get(p.source)
@@ -240,4 +241,7 @@ def scan(root, scope, ocr, cancel, progress):
         if not data["text"].strip():
             item.folder = ""
             p.evidence = "Confira o arquivo original."
+    if observe is not None:
+        for item in items:
+            observe(item, evidence.get(item.pdf.source, {}))
     return items, folders
