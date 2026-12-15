@@ -1,0 +1,15 @@
+# Guia de uso
+
+## Uso
+
+1. Abra o aplicativo, selecione a pasta e escolha **Pasta inteira**, **PDFs soltos** ou **Só subpastas**. O primeiro modo inclui os PDFs na raiz e nas subpastas.
+2. Clique em **Analisar PDFs**. O leitor procura um título e um tema página por página. Ele para ao encontrar ambos ou ao chegar ao fim. Documentos longos sem pistas e digitalizações podem levar mais tempo. O cancelamento descarta a análise parcial.
+3. Selecione um documento, confira a justificativa e use **Ver página** para olhar a página do título. Quando a fonte é um metadado, a prévia mostra a primeira página. **Abrir PDF** usa o leitor do sistema.
+4. O nome original é o padrão. Use **Usar título encontrado** se concordar ou digite outro nome. Escolha uma pasta existente ou escreva uma sugestão nova. Para subpastas, use uma barra, como em Faculdade/Matemática.
+5. **Editado** em amarelo indica um ajuste ainda sem aprovação. **Aprovar e avançar** marca o item em verde. **Manter** marca em azul. O verde-claro indica que a pasta sugerida já corresponde à atual. O roxo indica uma movimentação concluída.
+6. Em **Aprovados**, selecione um arquivo, use Ctrl para escolher vários, Shift para um intervalo ou Ctrl+A para os visíveis. **Mover seleção** exibe os caminhos antes de confirmar. Os demais PDFs ficam na fila. Se o nome já estiver ocupado, o original é preservado.
+7. **Desfazer revisão** (Ctrl+Z) recupera a decisão anterior. **Desfazer movimento** apresenta a última sessão compatível com a pasta para restaurar os arquivos. Confira a lista antes de confirmar.
+8. **Salvar plano** exporta os aprovados e mantidos de todos os filtros para HTML ou JSON. A exportação deixa os documentos no lugar. Os caminhos são privados.
+
+No menu superior esquerdo, **Sobre** e **Licenças** abrem as informações e os avisos de terceiros. Para certificados digitalizados, ative o OCR. Confira o título proposto e clique em **Usar título encontrado** para substituir o nome na revisão.
+
