@@ -1,5 +1,7 @@
 # Docorganizer
 
+Português · [English](README.en.md)
+
 **Organize PDFs no Windows.** O Docorganizer lê arquivos da pasta escolhida, sugere nomes e destinos e mostra a evidência para você revisar. Você decide quais PDFs mover.
 
 ## Comece aqui
@@ -16,6 +18,8 @@
 O programa trabalha offline, sem conta e sem IA generativa. O Tesseract reconhece caracteres localmente. O aplicativo combina regras e pistas para sugerir pastas. As sugestões pedem revisão humana, especialmente com títulos ambíguos, digitalizações ruins ou arquivos protegidos. Esta versão trabalha com PDFs. A revisão em andamento fica em memória.
 
 ## Código e versões
+
+- [Guia de avaliação técnica em português e inglês](docs/AVALIACAO.md)
 
 - [Contribuir e compilar no Windows](CONTRIBUTING.md)
 - [Debug experimental de OCR](https://github.com/Marcoferrera/DocOrganizer/blob/feat/debug-ocr/docs/DEBUG-OCR.md)
