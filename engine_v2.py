@@ -274,14 +274,6 @@ def restore_titles(proposals: list[Proposal], db_path: Path = DB_PATH) -> list[P
     return proposals
 
 
-def discard_title(p: Proposal, db_path: Path = DB_PATH) -> None:
-    """Remove o título adiado do histórico e limpa os campos correspondentes da proposta."""
-    if p.folder_pending or p.draft_hash:
-        with closing(_connection(db_path)) as db:
-            db.execute("DELETE FROM pending_titles WHERE source=?", (str(p.source),))
-            db.commit()
-    p.folder_pending, p.draft_hash, p.title_evidence = False, "", ""
-
 
 def _destination(root: Path, subject: str, filename: str) -> Path:
     """Valida cada segmento da pasta e a extensão do arquivo. Devolve um caminho dentro da raiz
