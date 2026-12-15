@@ -6,7 +6,7 @@ Português · [English](README.en.md)
 
 ## Comece aqui
 
-- **Instalador Windows x64.** Consulte [Releases](https://github.com/Marcoferrera/DocOrganizer/releases) para verificar a disponibilidade do pacote 3.0.1. Para executar pelo código, siga o [guia de desenvolvimento](CONTRIBUTING.md).
+- **Instalador Windows x64.** [Baixe o instalador 3.0.1](https://github.com/Marcoferrera/DocOrganizer/releases/download/v3.0.1/Docorganizer-3.0.1-Setup.exe). Para executar pelo código, siga o [guia de desenvolvimento](CONTRIBUTING.md).
 - **Analisar.** Escolha uma pasta e clique em **Analisar PDFs**. O aplicativo lê texto nativo e pode usar OCR local em páginas digitalizadas.
 - **Revisar e mover.** Confira os títulos e destinos, selecione os aprovados e confirme a lista. Para organizar em etapas, mova apenas a seleção atual.
 - **Exportar ou desfazer.** Salve as decisões em HTML ou JSON. O histórico pode restaurar o último lote de movimentações da pasta.

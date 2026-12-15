@@ -6,7 +6,7 @@
 
 ## Getting started
 
-1. Check [GitHub Releases](https://github.com/Marcoferrera/DocOrganizer/releases) for the Windows x64 package. For a source checkout, follow the commands below.
+1. [Download the Windows x64 installer](https://github.com/Marcoferrera/DocOrganizer/releases/download/v3.0.1/Docorganizer-3.0.1-Setup.exe). For a source checkout, follow the commands below.
 2. Choose a folder and click **Analisar PDFs** (Analyze PDFs). Existing text is extracted directly. Tesseract can recognize characters on scanned pages.
 3. Review the evidence, adjust the suggestions if needed, and confirm the files you want to move. You can export decisions as HTML or JSON and restore the last movement batch for that folder.
 
