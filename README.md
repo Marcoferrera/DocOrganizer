@@ -2,6 +2,10 @@
 
 Aplicativo local para Windows. A tela permite revisar sugestões, salvar um plano e mover apenas os PDFs aprovados e selecionados após confirmação. O aplicativo funciona sem conta, rede ou serviços de IA.
 
+## Downloads
+
+- [Debug portátil para Windows](docs/DEBUG-OCR.md#baixar-e-abrir-no-windows) para comparar a leitura com e sem OCR.
+
 ## Escopo da versão
 
 A distribuição Windows x64 abre a tela de revisão de PDFs e inclui OCR local em português e inglês. O fluxo cobre leitura, justificativa, prévia, edição de pasta e nome, aprovação por arquivo, exportação HTML/JSON e movimentação de uma seleção aprovada após confirmação. O SQLite registra os movimentos e permite restaurar a última sessão da pasta. O plano exportado pode ser consultado separadamente. A revisão em andamento fica em memória.

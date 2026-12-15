@@ -5,6 +5,7 @@ from collections import Counter
 from datetime import datetime
 import json
 from pathlib import Path
+import sys
 from time import perf_counter
 
 from local_ocr import available_ocr
@@ -50,14 +51,30 @@ def measure(root, enable_ocr, scope, ids, progress):
 def main():
     """Valida o escopo, roda as duas leituras e escreve um JSON novo fora da pasta analisada."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("folder", type=Path, help="Pasta de PDFs")
+    parser.add_argument("folder", nargs="?", type=Path, help="Pasta de PDFs")
     parser.add_argument("--scope", choices=("all", "inbox", "audit"), default="all")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    root = args.folder.resolve()
+    folder = args.folder
+    if folder is None:
+        import tkinter as tk
+        from tkinter import filedialog
+
+        window = tk.Tk()
+        window.withdraw()
+        try:
+            selected = filedialog.askdirectory(parent=window, title="Escolha a pasta de PDFs")
+        finally:
+            window.destroy()
+        if not selected:
+            return
+        folder = Path(selected)
+    root = folder.resolve()
     if not root.is_dir():
         parser.error("Informe uma pasta existente.")
-    default_output = Path(__file__).resolve().parent / "dist" / "debug" / (
+    report_dir = (Path(sys.executable).parent.parent / "relatorios" if getattr(sys, "frozen", False)
+                  else Path(__file__).resolve().parent / "dist" / "debug")
+    default_output = report_dir / (
         datetime.now().strftime("debug-%Y%m%d-%H%M%S-%f.json"))
     output = (args.output or default_output).resolve()
     if output.suffix.lower() != ".json" or output.is_relative_to(root):

@@ -1,6 +1,14 @@
 # Docorganizer Debug e demonstração do OCR
 
-## Rodar no Windows
+## Baixar e abrir no Windows
+
+1. Obtenha o pacote portátil **Docorganizer-Debug-Windows.zip** com o mantenedor.
+2. Clique com o botão direito no ZIP e escolha **Extrair tudo**.
+3. Abra **Abrir-Debug.cmd** e selecione sua pasta de PDFs. O resultado aparece em **relatorios** na pasta extraída.
+
+O ZIP já inclui o Python e o OCR.
+
+## Rodar a partir do código
 
 Arraste uma pasta de PDFs para `Abrir-Docorganizer-Debug.cmd`. O relatório JSON fica em `dist/debug`. Esta edição roda a partir do código e usa o mesmo Python já configurado no PC. Em outra máquina, instale as dependências de `requirements-v2.txt` e o Tesseract com português e inglês.
 
