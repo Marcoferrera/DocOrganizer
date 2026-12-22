@@ -1,0 +1,80 @@
+name: Instalador candidato Windows
+
+on:
+  push:
+    branches: ["feature/desinstalar-no-app", "candidate/docorganizer-3.0.2-rc1"]
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Dependências do instalador
+        shell: pwsh
+        run: |
+          choco install tesseract --version=5.5.0.20241111 --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao instalar Tesseract.' }
+          $ocr = 'C:\Program Files\Tesseract-OCR'
+          $lang = Join-Path $ocr 'tessdata'
+          foreach ($code in @('por','eng')) {
+            if (-not (Test-Path (Join-Path $lang "$code.traineddata"))) {
+              Invoke-WebRequest "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/$code.traineddata" -OutFile (Join-Path $lang "$code.traineddata")
+            }
+          }
+          & (Join-Path $ocr 'tesseract.exe') --list-langs
+          if ($LASTEXITCODE -ne 0) { throw 'OCR indisponível.' }
+          $env:Path = "$ocr;$env:Path"
+          Add-Content $env:GITHUB_PATH $ocr
+          if (-not (Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')) { throw 'Inno Setup 6 indisponível.' }
+      - name: Testes e compilação
+        shell: pwsh
+        run: |
+          ./build_windows.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao compilar.' }
+      - name: Instalação e desinstalação em diretório temporário
+        shell: pwsh
+        run: |
+          $setup = (Get-Item 'dist/installer/Docorganizer-3.0.2-rc.1-Setup.exe').FullName
+          $dir = Join-Path $env:RUNNER_TEMP 'Docorganizer-candidato'
+          if (Test-Path $dir) { throw 'Diretório temporário não está vazio.' }
+          $install = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOICONS /DIR=`"$dir`"" -PassThru -Wait
+          if ($install.ExitCode -ne 0) { throw "Instalação falhou: $($install.ExitCode)" }
+          $env:DOCORGANIZER_TEST_EXE = Join-Path $dir 'DocOrganizer2.exe'
+          $python = Join-Path $PWD '.venv\Scripts\python.exe'
+          # A função de produção deve encontrar o executável registrado nesta instalação real.
+          $uninstall = & $python -c 'import os, sys; from desktop_actions import installed_uninstaller; sys.frozen=True; sys.executable=os.environ["DOCORGANIZER_TEST_EXE"]; result=installed_uninstaller(); assert result is not None; print(result)'
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $uninstall)) { throw 'Desinstalador não localizado.' }
+          $app = Start-Process -FilePath $env:DOCORGANIZER_TEST_EXE -PassThru
+          try {
+            for ($i=0; $i -lt 30; $i++) {
+              Start-Sleep -Seconds 1
+              $app.Refresh()
+              if ($app.HasExited) { throw 'A interface fechou inesperadamente.' }
+              if ($app.MainWindowHandle -ne 0) { break }
+            }
+            if ($app.MainWindowTitle -notlike 'Docorganizer 3.0.2 RC1*') { throw 'A interface esperada não abriu.' }
+            if (-not $app.CloseMainWindow()) { throw 'Não foi possível fechar a interface.' }
+            if (-not $app.WaitForExit(15000)) { throw 'A interface não encerrou.' }
+          } finally {
+            if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
+          }
+          $removal = Start-Process -FilePath $uninstall -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru -Wait
+          if ($removal.ExitCode -ne 0 -or (Test-Path -LiteralPath $env:DOCORGANIZER_TEST_EXE)) { throw 'Desinstalação falhou.' }
+          Get-FileHash -Algorithm SHA256 $setup | ForEach-Object { "$($_.Hash.ToLower())  $([IO.Path]::GetFileName($setup))" } | Set-Content -Encoding ascii "$setup.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Docorganizer-3.0.2-rc.1-Windows-x64
+          path: |
+            dist/installer/Docorganizer-3.0.2-rc.1-Setup.exe
+            dist/installer/Docorganizer-3.0.2-rc.1-Setup.exe.sha256
+          if-no-files-found: error
+          retention-days: 7
