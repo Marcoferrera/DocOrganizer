@@ -2,52 +2,10 @@
 from dataclasses import replace
 from pathlib import Path
 import sys
-import re
 import tkinter as tk
 from tkinter import ttk, simpledialog
 
 from engine_v2 import _destination
-
-
-# Identificador fixo do instalador Inno Setup (installer.iss), por usuário.
-UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{B07CE6F3-73D6-4D7D-92B9-1FC5E5615C2A}_is1"
-
-
-def registered_uninstaller(directory, command):
-    """Aceita somente o executável Inno registrado para a pasta da aplicação atual."""
-    if not isinstance(command, str):
-        return None
-    # O Inno Setup registra um caminho entre aspas, sem argumentos.
-    if command.startswith('"') and command.endswith('"'):
-        command = command[1:-1]
-    try:
-        target = Path(command)
-        if not target.is_absolute() or not re.fullmatch(r"unins\d{3}\.exe", target.name, re.IGNORECASE):
-            return None
-        target = target.resolve(strict=True)
-        if target.parent != Path(directory).resolve(strict=True):
-            return None
-        if not target.is_file() or not target.with_suffix(".dat").is_file():
-            return None
-        return target
-    except (OSError, ValueError, RuntimeError):
-        return None
-
-
-def installed_uninstaller():
-    """Não procura executáveis em pastas de PDFs ou em distribuições de desenvolvimento."""
-    if sys.platform != "win32" or not getattr(sys, "frozen", False):
-        return None
-    import winreg
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, UNINSTALL_KEY, 0,
-                           winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
-            command, kind = winreg.QueryValueEx(key, "UninstallString")
-        if kind != winreg.REG_SZ:
-            return None
-        return registered_uninstaller(Path(sys.executable).parent, command)
-    except OSError:
-        return None
 
 
 def movement_plan(root, items):

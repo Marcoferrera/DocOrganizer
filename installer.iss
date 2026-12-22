@@ -30,8 +30,9 @@ Source: "dist\DocOrganizer2\*"; DestDir: "{app}"; Flags: ignoreversion recursesu
 Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 
-; Fixa um atalho no menu Iniciar e vincula o atalho da área de trabalho à opção abaixo.
+; Cria atalhos de uso e um acesso ao desinstalador nativo na pasta instalada.
 [Icons]
+Name: "{app}\Desinstalar Docorganizer"; Filename: "{uninstallexe}"
 Name: "{group}\Docorganizer"; Filename: "{app}\DocOrganizer2.exe"
 Name: "{autodesktop}\Docorganizer"; Filename: "{app}\DocOrganizer2.exe"; Tasks: desktopicon
 

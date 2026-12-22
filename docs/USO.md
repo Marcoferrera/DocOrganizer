@@ -16,4 +16,4 @@ No menu superior esquerdo, **Sobre** e **Licenças** abrem as informações e os
 
 ## Desinstalação (3.0.2 RC3)
 
-No menu, escolha **Desinstalar programa**. Aguarde qualquer análise ou movimentação terminar, salve o plano se necessário e confirme a saída. O aplicativo abre o desinstalador registrado do Windows. A desinstalação não restaura PDFs que já foram movimentados. Para execução pelo código, use as instruções exibidas; a edição Debug portátil continua separada.
+Aguarde qualquer análise ou movimentação terminar, salve o plano se necessário e feche o Docorganizer. No Explorador de Arquivos, abra a pasta de instalação (por padrão, `%LOCALAPPDATA%\Programs\DocOrganizer2`) e dê dois cliques em **Desinstalar Docorganizer**. O atalho abre o desinstalador nativo do Inno Setup (`unins000.exe` em uma instalação nova). Você também pode desinstalar por **Configurações do Windows > Aplicativos instalados**. A desinstalação não desfaz movimentos de PDFs. A execução pelo código e a edição Debug portátil não usam esse instalador.

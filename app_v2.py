@@ -16,7 +16,7 @@ from pathlib import Path
 from PIL import Image, ImageTk
 
 from engine_v2 import available_ocr, execute, preview_undo, undo_last
-from desktop_actions import ConfirmPaths, installed_uninstaller, movement_plan, show_info
+from desktop_actions import ConfirmPaths, movement_plan, show_info
 from review_plan import save_plan, scan
 
 
@@ -73,7 +73,6 @@ class App:
         self.menu = tk.Menu(root, tearoff=False)
         self.menu.add_command(label="Sobre", command=lambda: show_info(root))
         self.menu.add_command(label="Licenças", command=lambda: show_info(root, True))
-        self.menu.add_command(label="Desinstalar programa", command=self._uninstall)
         root.configure(menu=self.menu)
         root.bind("<Control-z>", self._undo_review)
         root.protocol("WM_DELETE_WINDOW", self._close)
@@ -262,36 +261,6 @@ class App:
         elif self._can_reset():
             self.root.after_cancel(self.poll_id)
             self.root.destroy()
-
-    def _uninstall(self):
-        """Abre somente o desinstalador registrado, sem remover documentos nem interromper trabalho."""
-        if self.running or self.saving:
-            messagebox.showinfo("Desinstalar programa",
-                                "Aguarde a conclusão da operação antes de desinstalar.", parent=self.root)
-            return
-        target = installed_uninstaller()
-        if target is None:
-            messagebox.showinfo("Desinstalar programa",
-                                "Desinstalador não encontrado nesta instalação. Se instalou o programa, "
-                                "use Configurações do Windows > Aplicativos instalados. "
-                                "A execução pelo código não precisa de desinstalação.", parent=self.root)
-            return
-        if not messagebox.askyesno("Desinstalar programa?",
-                                   "O Docorganizer será fechado e o desinstalador do Windows será aberto. "
-                                   "Isso não desfaz movimentações de PDFs. Deseja continuar?",
-                                   default=messagebox.NO, parent=self.root):
-            return
-        if not self._can_reset():
-            return
-        try:
-            subprocess.Popen([str(target)], cwd=str(target.parent))
-        except OSError:
-            messagebox.showerror("Desinstalar programa",
-                                 "Não foi possível abrir o desinstalador. Use Configurações do Windows "
-                                 "> Aplicativos instalados.", parent=self.root)
-            return
-        self.root.after_cancel(self.poll_id)
-        self.root.destroy()
 
     def _choose(self):
         """Abre o seletor de diretórios e inicia outra revisão se o usuário aceitar descartar a
