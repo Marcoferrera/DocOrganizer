@@ -53,6 +53,7 @@ class App:
         self.cancelled = False
         self.saving = False
         self.running = False
+        self.complete = False
         self._build()
         self.poll_id = self.root.after(100, self._poll)
 
@@ -290,6 +291,8 @@ class App:
         """Abre o seletor de diretórios e inicia outra revisão se o usuário aceitar descartar a
         anterior.
         """
+        if self.running:
+            return
         chosen = filedialog.askdirectory(title="Escolha a pasta dos PDFs")
         if chosen and self._can_reset():
             self.folder.set(str(Path(chosen).resolve()))
@@ -299,6 +302,9 @@ class App:
         """Troca entre raiz, subpastas e pasta inteira. Restaura o modo anterior se a troca for
         cancelada.
         """
+        if self.running:
+            self.scope.set(self.previous_scope)
+            return
         if self.scope.get() == self.previous_scope:
             return
         if self._can_reset():
@@ -346,6 +352,8 @@ class App:
         """Captura as opções antes de iniciar a tarefa. A leitura ocorre fora da janela para
         manter os controles responsivos.
         """
+        if self.running:
+            return
         if not self.folder.get() or not Path(self.folder.get()).is_dir():
             self._choose()
             if not self.folder.get() or not Path(self.folder.get()).is_dir():
@@ -371,7 +379,8 @@ class App:
             mensagem de erro pela fila.
             """
             try:
-                result = scan(root, scope, ocr, lambda: self.cancelled, report)
+                result = scan(root, scope, ocr, lambda: self.cancelled, report,
+                              on_item=lambda item, folders: self.events.put(("scan_item", (item, folders))))
                 self.events.put(("result", result))
             except InterruptedError:
                 self.events.put(("cancel", None))
@@ -381,11 +390,11 @@ class App:
         threading.Thread(target=worker, daemon=True).start()
 
     def _poll(self):
-        """Consome os eventos na linha de execução do Tk. Só exibe o lote concluído e descarta o
-        resultado cancelado.
-        """
+        """Entrega prévias pelo Tk e agrupa atualizações da tabela para manter a edição fluida."""
+        refresh = False
         try:
-            while True:
+            # Limita o trabalho por tick mesmo quando muitos PDFs terminam em sequência.
+            for _ in range(64):
                 event, value = self.events.get_nowait()
                 # O estado deixa de ser pendente somente após o retorno bem-sucedido da gravação.
                 if event == "files":
@@ -413,37 +422,64 @@ class App:
                     name, page, total = value
                     self.progress.configure(maximum=total, value=page)
                     if not self.cancelled:
-                        self.status.set(f"{name[:38]} · página {page} de {total}")
+                        self.status.set(f"{name[:38]} · página {page} de {total} · "
+                                        f"{len(self.items)} pronto(s) para revisar")
+                    continue
+                if event == "scan_item":
+                    if not self.cancelled:
+                        item, self.folders = value
+                        self.items.append(item)
+                        self.status.set(f"Analisando · {len(self.items)} pronto(s) para revisar")
+                        refresh = True
                     continue
                 if event == "result" and not self.cancelled:
-                    self.items, self.folders = value
-                    self.selector.configure(values=self.folders)
-                    self.complete = True
+                    self._finish_scan(*value)
                     self.status.set(f"Análise concluída · {len(self.items)} PDF(s) encontrados")
                     self.progress.configure(value=1, maximum=1)
                 elif event == "error":
-                    self.status.set("Não foi possível concluir a análise.")
+                    self.status.set("Análise interrompida. Revisões feitas foram mantidas em memória.")
                     messagebox.showerror("Falha na análise", value)
                 else:
-                    self.status.set("Análise cancelada. Inicie uma nova leitura.")
+                    self.status.set("Análise cancelada. Revisões feitas foram mantidas em memória.")
                     self.progress.configure(value=0)
+                self.selector.configure(values=self.folders)
                 self._busy(False)
+                refresh = False
         except queue.Empty:
             pass
+        if refresh:
+            self.selector.configure(values=self.folders)
+            self._refresh(stream=True)
         self.poll_id = self.root.after(100, self._poll)
+
+    def _finish_scan(self, parsed, folders):
+        """Só substitui sugestões não editadas. IDs e decisões já feitas não são reordenados."""
+        remaining = {item.pdf.source: item for item in parsed}
+        touched = set(self.drafts) | {entry[0] for entry in self.history}
+        for index, item in enumerate(self.items):
+            final = remaining.pop(item.pdf.source)
+            if index in touched or item.state != "Revisar":
+                # O usuário viu e escolheu esta proposta. Não altere o conteúdo da decisão.
+                item.provisional = False
+            else:
+                self.items[index] = final
+        self.items.extend(remaining.values())
+        self.folders = folders
+        self.complete = True
 
     def _summary(self):
         """Habilita ações independentes para a seleção, o histórico e o conjunto revisado."""
         count = len(self._selected_batch())
         ready = sum(item.state in ("Aprovados", "Manter") for item in self.items)
         self.save_button.configure(text=f"Salvar plano ({ready})",
-                                   state="normal" if ready and not self.running else "disabled")
+                                   state="normal" if ready and self.complete and not self.running else "disabled")
         self.move_button.configure(text=f"Mover seleção ({count})",
-                                   state="normal" if count and not self.running else "disabled")
-        self.undo_button.configure(state="normal" if self.history and not self.running else "disabled")
-        self.restore_button.configure(state="normal" if self.folder.get() and not self.running else "disabled")
+                                   state="normal" if count and self.complete and not self.running else "disabled")
+        self.undo_button.configure(state="normal" if self.history and not self.saving else "disabled")
+        restore = self.folder.get() and not self.running and (self.complete or not self.items)
+        self.restore_button.configure(state="normal" if restore else "disabled")
 
-    def _refresh(self, preferred=None):
+    def _refresh(self, preferred=None, *, stream=False):
         """Reconstrói a tabela sem renumerar os documentos. Mantém a seleção visível ou escolhe o
         primeiro resultado.
         """
@@ -490,9 +526,13 @@ class App:
             self.empty.place_forget()
             choices = [str(preferred), *previous, visible[0]]
             key = next(choice for choice in choices if choice in visible)
-            self.table.selection_set(key)
+            keep = tuple(p for p in previous if p in visible) if preferred is None else ()
+            self.table.selection_set(*(keep if len(keep) > 1 else (key,)))
             self.table.focus(key)
-            self.table.see(key)
+            if not stream or not keep:
+                self.table.see(key)
+            if stream and self.current is not None and self.table.selection() == (str(self.current),):
+                return
         else:
             message = "Escolha a pasta e clique em Analisar PDFs.\n\nConfira cada sugestão e salve o plano ao terminar."
             if self.running:
@@ -528,6 +568,8 @@ class App:
             folder, filename = self.drafts.get(key, (item.folder, item.filename))
             self.destination.set(folder)
             self.filename.set(filename)
+            if item.provisional:
+                self.detail.insert("end", "Prévia de análise. Sugestões podem mudar até a conclusão.\n", "key")
             fields = [("Título encontrado" + ("  ·  " + p.title_evidence if p.title_evidence else ""),
                        item.title or "Não identificado"), ("Tipo", p.kind),
                       ("Original", str(p.source.relative_to(Path(self.folder.get())))),
@@ -545,10 +587,12 @@ class App:
         self.detail.yview_moveto(0)
         self.detail.configure(state="disabled")
         self.current = key
-        for widget in (self.keep, self.open_button, self.original, self.name_entry, self.selector, self.inspect):
-            widget.configure(state="normal" if item and not self.running else "disabled")
-        self.approve.configure(state="normal" if item and item.pdf.identity and not self.running else "disabled")
-        self.title_button.configure(state="normal" if item and item.title and not self.running else "disabled")
+        for widget in (self.keep, self.open_button, self.original, self.name_entry, self.selector):
+            widget.configure(state="normal" if item and not self.saving else "disabled")
+        # PDFium não deve renderizar prévias no Tk ao mesmo tempo que o leitor em segundo plano.
+        self.inspect.configure(state="normal" if item and not self.running else "disabled")
+        self.approve.configure(state="normal" if item and item.pdf.identity and not self.saving else "disabled")
+        self.title_button.configure(state="normal" if item and item.title and not self.saving else "disabled")
         if item and item.state == "Movidos":
             for widget in (self.keep, self.original, self.name_entry, self.selector, self.approve, self.title_button):
                 widget.configure(state="disabled")
@@ -596,6 +640,8 @@ class App:
         """Alterna entre os dados e a imagem da página citada. Na ausência de número, exibe a
         primeira página.
         """
+        if self.running:
+            return
         if self.image.image:
             self._details()
             return
@@ -636,7 +682,7 @@ class App:
         os filtros permitem.
         """
         index = self.current
-        if index is None or self.running:
+        if index is None or self.saving:
             return
         item = self.items[index]
         previous = replace(item)
@@ -664,7 +710,10 @@ class App:
         else:
             self.filter.set("Todos")
             self.search.set("")
-            self.status.set("Revisão completa. Salve o plano ou selecione aprovados para mover.")
+            if self.running or not self.complete:
+                self.status.set("PDFs disponíveis revisados. Mover e salvar exigem uma análise concluída.")
+            else:
+                self.status.set("Revisão completa. Salve o plano ou selecione aprovados para mover.")
 
     def _select_visible(self, event=None):
         """Seleciona só as linhas visíveis para que a busca delimite o lote."""
@@ -673,7 +722,7 @@ class App:
 
     def _undo_review(self, event=None):
         """Reabre a decisão anterior, incluindo o texto digitado antes de aprovar ou manter."""
-        if self.running or not self.history:
+        if self.saving or not self.history:
             return "break"
         index, previous, draft = self.history.pop()
         self.items[index] = previous
@@ -695,7 +744,7 @@ class App:
 
     def _move(self):
         """Pede a conferência de cada caminho antes de passar as cópias aprovadas ao executor."""
-        if self.running:
+        if self.running or not self.complete:
             return
         root = Path(self.folder.get()).resolve()
         try:
@@ -712,7 +761,7 @@ class App:
 
     def _undo_move(self):
         """Fixa a última sessão compatível com a raiz para restaurar somente o lote exibido."""
-        if self.running or not self.folder.get():
+        if self.running or not self.folder.get() or (self.items and not self.complete):
             return
         root = Path(self.folder.get()).resolve()
         try:
@@ -781,6 +830,8 @@ class App:
         """Solicita o destino do plano e inicia a gravação em segundo plano. Cancelar o seletor
         preserva a revisão.
         """
+        if self.running or not self.complete:
+            return
         output = filedialog.asksaveasfilename(title="Salvar sugestões · nenhum PDF será movido",
                                               defaultextension=".html", filetypes=[("Plano para abrir no navegador", "*.html"), ("Plano JSON", "*.json")],
                                               initialfile="Plano-Docorganizer")

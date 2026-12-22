@@ -112,9 +112,11 @@ class Proposal:
 
 
 def analyze(root: Path, use_ocr: bool = True, progress: Callable[[int, int], None] | None = None,
-            cancel: Callable[[], bool] | None = None, scope: str = "all", *, reader=None) -> list[Proposal]:
+            cancel: Callable[[], bool] | None = None, scope: str = "all", *, reader=None,
+            on_read: Callable[[Proposal], None] | None = None) -> list[Proposal]:
     """Filtra o escopo, verifica a identidade antes e depois da leitura e combina assunto,
-    contexto e exemplos. Um leitor opcional substitui a amostragem.
+    contexto e exemplos. Um leitor opcional substitui a amostragem. O callback on_read recebe
+    uma proposta preliminar sem exemplos de outras páginas/arquivos ainda não lidos.
     """
     root = root.resolve(strict=True)
     if scope not in {"all", "inbox", "audit"}:
@@ -144,6 +146,8 @@ def analyze(root: Path, use_ocr: bool = True, progress: Callable[[int, int], Non
             result["identity"] = None
             result["warning"] = "; ".join(filter(None, (result.get("warning"), str(error))))
         extracted.append((path, result))
+        if on_read and not (cancel and cancel()):
+            on_read(_proposal_for(root, subjects, path, result))
         if progress:
             progress(index, len(documents))
     examples = [(path.parent.name, path.name + " " + result["text"])
@@ -167,51 +171,54 @@ def analyze(root: Path, use_ocr: bool = True, progress: Callable[[int, int], Non
             except Exception:
                 continue
     model = FolderModel(examples, subjects)
-    proposals = []
-    for path, result in extracted:
-        try:
-            current = path.parent.name if path.parent != root else ""
-            kind = classify_kind(path.name, result["text"])
-            ranked = classify(path.name, result["text"], subjects, current)
-            adaptive = result.get("adaptive_subject", "")
-            # Uma pista adaptativa pode substituir uma classificação fraca, sempre com revisão.
-            if adaptive and ranked["score"] < 6:
-                ranked["suggestion"] = adaptive
-                ranked["evidence"] = [result.get("evidence", "")]
+    return [_proposal_for(root, subjects, path, result, model) for path, result in extracted]
+
+
+def _proposal_for(root, subjects, path, result, model=None):
+    """Classifica um PDF lido. Sem modelo, a sugestão pode mudar ao final da leitura."""
+    try:
+        current = path.parent.name if path.parent != root else ""
+        kind = classify_kind(path.name, result["text"])
+        ranked = classify(path.name, result["text"], subjects, current)
+        adaptive = result.get("adaptive_subject", "")
+        # Uma pista adaptativa pode substituir uma classificação fraca, sempre com revisão.
+        if adaptive and ranked["score"] < 6:
+            ranked["suggestion"] = adaptive
+            ranked["evidence"] = [result.get("evidence", "")]
+            ranked["needs_review"] = True
+        # O tipo documental tem prioridade fora do contexto de faculdade.
+        if kind["kind"] != "Faculdade":
+            ranked["suggestion"] = kind["suggestion"]
+            ranked["alternative"] = ""
+            ranked["evidence"] = [kind["evidence"]]
+            ranked["needs_review"] = True
+        elif model is not None and not current and ranked["score"] < 6:
+            learned = model.suggest(path.name + " " + result["text"])
+            if learned and learned[0][1] > 0.10:
+                ranked["suggestion"] = learned[0][0]
+                ranked["alternative"] = learned[1][0] if len(learned) > 1 else ranked["alternative"]
+                ranked["evidence"] = ["semelhança com PDFs já organizados: " + ", ".join(learned[0][2])]
                 ranked["needs_review"] = True
-            # O tipo documental tem prioridade fora do contexto de faculdade.
-            if kind["kind"] != "Faculdade":
-                ranked["suggestion"] = kind["suggestion"]
-                ranked["alternative"] = ""
-                ranked["evidence"] = [kind["evidence"]]
-                ranked["needs_review"] = True
-            elif not current and ranked["score"] < 6:
-                learned = model.suggest(path.name + " " + result["text"])
-                if learned and learned[0][1] > 0.10:
-                    ranked["suggestion"] = learned[0][0]
-                    ranked["alternative"] = learned[1][0] if len(learned) > 1 else ranked["alternative"]
-                    ranked["evidence"] = ["semelhança com PDFs já organizados: " + ", ".join(learned[0][2])]
-                    ranked["needs_review"] = True
-            subject = ranked["suggestion"]
-            if subject == adaptive and result.get("evidence"):
-                ranked["evidence"] = list(ranked["evidence"]) + ["Pistas por página: " + result["evidence"]]
-            # Aqui True significa que ainda é necessário revisar, mesmo com uma sugestão disponível.
-            confidence = ranked["needs_review"]
-            warning = result["warning"]
-            if result.get("pages_read"):
-                warning = "; ".join(filter(None, (warning, "Páginas analisadas: " + result["pages_read"])))
-            proposed_name = suggested_filename(path.name, result["title"])
-            needs_review = confidence or kind["new_folder"] or (bool(warning) and not result["text"].strip()) or proposed_name != path.name
-            proposal = Proposal(path, subject, ranked["alternative"], ", ".join(ranked["evidence"]), warning,
-                                proposed_name, path.name, current, needs_review,
-                                "KEEP" if needs_review or not subject or subject == current else "MOVE",
-                                " ".join(result["text"].split())[:1400], kind["kind"],
-                                bool(subject and not (root / subject).is_dir()), result.get("identity"))
-            proposals.append(proposal)
-        except Exception as error:
-            proposals.append(Proposal(path, "", "", "", str(error), path.name, path.name,
-                                      path.parent.name if path.parent != root else "", True, "KEEP"))
-    return proposals
+        subject = ranked["suggestion"]
+        if subject == adaptive and result.get("evidence"):
+            ranked["evidence"] = list(ranked["evidence"]) + ["Pistas por página: " + result["evidence"]]
+        # Aqui True significa que ainda é necessário revisar, mesmo com uma sugestão disponível.
+        confidence = ranked["needs_review"]
+        warning = result["warning"]
+        if result.get("pages_read"):
+            warning = "; ".join(filter(None, (warning, "Páginas analisadas: " + result["pages_read"])))
+        proposed_name = suggested_filename(path.name, result["title"])
+        needs_review = confidence or kind["new_folder"] or (bool(warning) and not result["text"].strip()) or proposed_name != path.name
+        proposal = Proposal(path, subject, ranked["alternative"], ", ".join(ranked["evidence"]), warning,
+                            proposed_name, path.name, current, needs_review,
+                            "KEEP" if needs_review or not subject or subject == current else "MOVE",
+                            " ".join(result["text"].split())[:1400], kind["kind"],
+                            bool(subject and not (root / subject).is_dir()), result.get("identity"))
+        return proposal
+    except Exception as error:
+        return Proposal(path, "", "", "", str(error), path.name, path.name,
+                        path.parent.name if path.parent != root else "", True, "KEEP")
+
 
 
 def _connection(db_path: Path = DB_PATH) -> sqlite3.Connection:

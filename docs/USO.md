@@ -3,7 +3,7 @@
 ## Uso
 
 1. Abra o aplicativo, selecione a pasta e escolha **Pasta inteira**, **PDFs soltos** ou **Só subpastas**. O primeiro modo inclui os PDFs na raiz e nas subpastas.
-2. Clique em **Analisar PDFs**. O leitor procura um título e um tema página por página. Ele para ao encontrar ambos ou ao chegar ao fim. Documentos longos sem pistas e digitalizações podem levar mais tempo. O cancelamento descarta a análise parcial.
+2. Clique em **Analisar PDFs**. O leitor procura um título e um tema página por página. Ele para ao encontrar ambos ou ao chegar ao fim. Documentos longos sem pistas e digitalizações podem levar mais tempo. Na 3.0.2 RC1, os PDFs concluídos aparecem enquanto os outros são lidos. Você pode conferir, editar e aprovar esses itens. A prévia interna da página aguarda o fim (o PDF original pode ser aberto no leitor externo). Não é possível mover, restaurar movimentos, exportar ou trocar a origem durante a análise. Se cancelar, os itens e rascunhos já exibidos permanecem para consulta; para mover ou exportar, conclua uma nova análise.
 3. Selecione um documento, confira a justificativa e use **Ver página** para olhar a página do título. Quando a fonte é um metadado, a prévia mostra a primeira página. **Abrir PDF** usa o leitor do sistema.
 4. O nome original é o padrão. Use **Usar título encontrado** se concordar ou digite outro nome. Escolha uma pasta existente ou escreva uma sugestão nova. Para subpastas, use uma barra, como em Faculdade/Matemática.
 5. **Editado** em amarelo indica um ajuste ainda sem aprovação. **Aprovar e avançar** marca o item em verde. **Manter** marca em azul. O verde-claro indica que a pasta sugerida já corresponde à atual. O roxo indica uma movimentação concluída.
