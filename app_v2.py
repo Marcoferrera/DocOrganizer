@@ -29,7 +29,7 @@ class App:
         eventos do Tk.
         """
         self.root = root
-        root.title("Docorganizer 3.0.2 RC2 — Organização de PDFs")
+        root.title("Docorganizer 3.0.2 RC3 — Organização de PDFs")
         root.geometry(f"{min(1280, root.winfo_screenwidth()-30)}x{min(780, root.winfo_screenheight()-85)}")
         icon = (Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "assets" / "docorganizer.ico")
         self.icon_path = icon
@@ -99,11 +99,11 @@ class App:
         style.configure("TCombobox", padding=6)
         style.configure("Horizontal.TProgressbar", background="#139985", troughcolor="#dce5ee",
                         borderwidth=0, thickness=4)
-        header = tk.Frame(root, bg="#132c43", padx=22, pady=13)
+        header = tk.Frame(root, bg="#132c43", padx=22, pady=7)
         header.pack(fill="x")
         if self.icon_path.is_file():
             with Image.open(self.icon_path) as icon_file:
-                self.header_icon = ImageTk.PhotoImage(icon_file.ico.getimage((32, 32)), master=root)
+                self.header_icon = ImageTk.PhotoImage(icon_file.ico.getimage((48, 48)), master=root)
             tk.Label(header, image=self.header_icon, bg="#132c43").pack(side="left")
         tk.Label(header, text="Docorganizer", font=(self.font, 16, "bold"),
                  bg="#132c43", fg="white").pack(side="left", padx=10)

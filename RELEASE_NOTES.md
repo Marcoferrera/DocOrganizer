@@ -1,3 +1,7 @@
+# Docorganizer 3.0.2 RC3 (candidata)
+
+- Identidade visual: nome Docorganizer dentro da folha, acima da faixa de leitura. Os ícones maiores incluem a marca; os três formatos pequenos preservam o símbolo legível. Não modifica o motor nem as regras da RC2.
+
 # Docorganizer 3.0.2 RC2 (candidata)
 
 - Lotes aprovados durante a leitura podem ser confirmados e movidos em sequência no próprio trabalhador de análise, em limites de documento; preserva as escolhas e os caminhos já movimentados até o resultado final.

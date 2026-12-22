@@ -2,7 +2,7 @@ name: Instalador candidato Windows
 
 on:
   push:
-    branches: ["candidate/docorganizer-3.0.2-rc2"]
+    branches: ["candidate/docorganizer-3.0.2-rc3"]
 
 permissions:
   contents: read
@@ -43,7 +43,7 @@ jobs:
       - name: Instalação e desinstalação em diretório temporário
         shell: pwsh
         run: |
-          $setup = (Get-Item 'dist/installer/Docorganizer-3.0.2-rc.2-Setup.exe').FullName
+          $setup = (Get-Item 'dist/installer/Docorganizer-3.0.2-rc.3-Setup.exe').FullName
           $dir = Join-Path $env:RUNNER_TEMP 'Docorganizer-candidato'
           if (Test-Path $dir) { throw 'Diretório temporário não está vazio.' }
           $install = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOICONS /DIR=`"$dir`"" -PassThru -Wait
@@ -61,7 +61,7 @@ jobs:
               if ($app.HasExited) { throw 'A interface fechou inesperadamente.' }
               if ($app.MainWindowHandle -ne 0) { break }
             }
-            if ($app.MainWindowTitle -notlike 'Docorganizer 3.0.2 RC2*') { throw 'A interface esperada não abriu.' }
+            if ($app.MainWindowTitle -notlike 'Docorganizer 3.0.2 RC3*') { throw 'A interface esperada não abriu.' }
             if (-not $app.CloseMainWindow()) { throw 'Não foi possível fechar a interface.' }
             if (-not $app.WaitForExit(15000)) { throw 'A interface não encerrou.' }
           } finally {
@@ -72,9 +72,9 @@ jobs:
           Get-FileHash -Algorithm SHA256 $setup | ForEach-Object { "$($_.Hash.ToLower())  $([IO.Path]::GetFileName($setup))" } | Set-Content -Encoding ascii "$setup.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: Docorganizer-3.0.2-rc.2-Windows-x64
+          name: Docorganizer-3.0.2-rc.3-Windows-x64
           path: |
-            dist/installer/Docorganizer-3.0.2-rc.2-Setup.exe
-            dist/installer/Docorganizer-3.0.2-rc.2-Setup.exe.sha256
+            dist/installer/Docorganizer-3.0.2-rc.3-Setup.exe
+            dist/installer/Docorganizer-3.0.2-rc.3-Setup.exe.sha256
           if-no-files-found: error
           retention-days: 7
