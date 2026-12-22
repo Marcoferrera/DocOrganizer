@@ -1,3 +1,8 @@
+# Docorganizer 3.0.2 RC2 (candidata)
+
+- Lotes aprovados durante a leitura podem ser confirmados e movidos em sequência no próprio trabalhador de análise, em limites de documento; preserva as escolhas e os caminhos já movimentados até o resultado final.
+- Ao cancelar a leitura, os itens concluídos continuam disponíveis para revisão e movimentação seletiva. Exportar plano completo e restaurar movimentos durante a análise permanecem bloqueados.
+
 # Docorganizer 3.0.2 RC1 (candidata)
 
 - Opção Desinstalar programa no menu; bloqueada durante operações, com confirmação de saída e abertura do desinstalador original do Windows.

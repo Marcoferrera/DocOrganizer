@@ -113,7 +113,7 @@ class Proposal:
 
 def analyze(root: Path, use_ocr: bool = True, progress: Callable[[int, int], None] | None = None,
             cancel: Callable[[], bool] | None = None, scope: str = "all", *, reader=None,
-            on_read: Callable[[Proposal], None] | None = None) -> list[Proposal]:
+            on_read: Callable[[Proposal], None] | None = None, on_boundary=None) -> list[Proposal]:
     """Filtra o escopo, verifica a identidade antes e depois da leitura e combina assunto,
     contexto e exemplos. Um leitor opcional substitui a amostragem. O callback on_read recebe
     uma proposta preliminar sem exemplos de outras páginas/arquivos ainda não lidos.
@@ -150,6 +150,8 @@ def analyze(root: Path, use_ocr: bool = True, progress: Callable[[int, int], Non
             on_read(_proposal_for(root, subjects, path, result))
         if progress:
             progress(index, len(documents))
+        if on_boundary:
+            on_boundary()
     examples = [(path.parent.name, path.name + " " + result["text"])
                 for path, result in extracted if path.parent != root and result["text"].strip()]
     if scope == "inbox":
@@ -169,7 +171,10 @@ def analyze(root: Path, use_ocr: bool = True, progress: Callable[[int, int], Non
                 if sample["text"].strip():
                     examples.append((path.parent.name, path.name + " " + sample["text"]))
             except Exception:
-                continue
+                pass
+            finally:
+                if on_boundary:
+                    on_boundary()
     model = FolderModel(examples, subjects)
     return [_proposal_for(root, subjects, path, result, model) for path, result in extracted]
 

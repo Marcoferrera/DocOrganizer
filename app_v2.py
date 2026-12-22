@@ -29,7 +29,7 @@ class App:
         eventos do Tk.
         """
         self.root = root
-        root.title("Docorganizer 3.0.2 RC1 — Organização de PDFs")
+        root.title("Docorganizer 3.0.2 RC2 — Organização de PDFs")
         root.geometry(f"{min(1280, root.winfo_screenwidth()-30)}x{min(780, root.winfo_screenheight()-85)}")
         icon = (Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "assets" / "docorganizer.ico")
         self.icon_path = icon
@@ -54,6 +54,12 @@ class App:
         self.saving = False
         self.running = False
         self.complete = False
+        self.scan_lock = threading.Lock()
+        self.scan_accepting = False
+        self.scan_moves = queue.Queue()
+        self.deferred_move = None
+        self.scan_origins = {}
+        self.scan_folders = set()
         self._build()
         self.poll_id = self.root.after(100, self._poll)
 
@@ -320,6 +326,8 @@ class App:
         self.items.clear()
         self.history.clear()
         self.drafts.clear()
+        self.scan_origins.clear()
+        self.scan_folders.clear()
         self.current = None
         self.dirty = self.complete = False
         self.progress.configure(value=0)
@@ -335,6 +343,7 @@ class App:
         for control in (self.choose_button, self.analyze_button, *self.modes):
             control.configure(state="disabled" if value else "normal")
         self.ocr_button.configure(state="disabled" if value or not self.has_ocr else "normal")
+        self.cancel_button.configure(state="disabled" if self.saving else "normal")
         if value:
             self.cancel_button.pack(side="right", padx=10)
             self.progress.pack(side="right")
@@ -345,6 +354,8 @@ class App:
 
     def _cancel(self):
         """Sinaliza ao leitor que interrompa a análise no próximo ponto de verificação."""
+        if self.saving:
+            return
         self.cancelled = True
         self.status.set("Cancelando ao concluir a página atual…")
 
@@ -362,6 +373,8 @@ class App:
             return
         self._reset()
         self.cancelled = False
+        with self.scan_lock:
+            self.scan_accepting = True
         self._busy(True)
         self.status.set("Localizando PDFs…")
         root = Path(self.folder.get()).resolve()
@@ -374,20 +387,40 @@ class App:
             if page == 1 or page == total or page % 5 == 0:
                 self.events.put(("page", (name, page, total)))
 
+        def ready(item, folders):
+            self.events.put(("scan_item", (item, folders)))
+            # O leitor fechou o PDF e verificou sua identidade. Só aqui há movimento.
+            self._drain_scan_moves()
+
         def worker():
-            """Lê a pasta com as opções capturadas e devolve um lote completo, cancelamento ou
-            mensagem de erro pela fila.
-            """
+            """Mantém leitura e movimentação na mesma thread, alternando em limites de PDFs."""
             try:
-                result = scan(root, scope, ocr, lambda: self.cancelled, report,
-                              on_item=lambda item, folders: self.events.put(("scan_item", (item, folders))))
-                self.events.put(("result", result))
+                result = ("result", scan(root, scope, ocr, lambda: self.cancelled, report,
+                                         on_item=ready, on_boundary=self._drain_scan_moves))
             except InterruptedError:
-                self.events.put(("cancel", None))
+                result = ("cancel", None)
             except Exception as error:
-                self.events.put(("error", str(error)))
+                result = ("error", str(error))
+            # Não deixa uma confirmação aceita escapar se o último PDF acabou.
+            with self.scan_lock:
+                self.scan_accepting = False
+            self._drain_scan_moves()
+            self.events.put(result)
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _drain_scan_moves(self):
+        """Executa lotes confirmados em série no próprio trabalhador da análise."""
+        while True:
+            try:
+                operation = self.scan_moves.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                self.events.put(("scan_files", operation()))
+            except Exception as exc:
+                self.cancelled = True
+                self.events.put(("scan_file_error", str(exc)))
 
     def _poll(self):
         """Entrega prévias pelo Tk e agrupa atualizações da tabela para manter a edição fluida."""
@@ -397,8 +430,15 @@ class App:
             for _ in range(64):
                 event, value = self.events.get_nowait()
                 # O estado deixa de ser pendente somente após o retorno bem-sucedido da gravação.
-                if event == "files":
-                    self._file_result(value)
+                if event in ("files", "scan_files"):
+                    self._file_result(value, during_scan=event == "scan_files")
+                    continue
+                if event == "scan_file_error":
+                    self.saving = False
+                    self.cancel_button.configure(state="normal")
+                    self._refresh()
+                    self.status.set("Movimentação interrompida. Confira a pasta e o histórico antes de reanalisar.")
+                    messagebox.showerror("Operação interrompida", value)
                     continue
                 if event == "file_error":
                     self.saving = False
@@ -421,15 +461,18 @@ class App:
                 if event == "page":
                     name, page, total = value
                     self.progress.configure(maximum=total, value=page)
-                    if not self.cancelled:
+                    if not self.cancelled and not self.saving:
                         self.status.set(f"{name[:38]} · página {page} de {total} · "
                                         f"{len(self.items)} pronto(s) para revisar")
                     continue
                 if event == "scan_item":
                     if not self.cancelled:
-                        item, self.folders = value
+                        item, folders = value
+                        self.folders = sorted(set(folders) | self.scan_folders, key=str.casefold)
+                        self.scan_origins[len(self.items)] = item.pdf.source
                         self.items.append(item)
-                        self.status.set(f"Analisando · {len(self.items)} pronto(s) para revisar")
+                        if not self.saving:
+                            self.status.set(f"Analisando · {len(self.items)} pronto(s) para revisar")
                         refresh = True
                     continue
                 if event == "result" and not self.cancelled:
@@ -445,6 +488,9 @@ class App:
                 self.selector.configure(values=self.folders)
                 self._busy(False)
                 refresh = False
+                if self.deferred_move is not None:
+                    operation, self.deferred_move = self.deferred_move, None
+                    self._file_task(operation, "Movendo PDFs…")
         except queue.Empty:
             pass
         if refresh:
@@ -457,14 +503,14 @@ class App:
         remaining = {item.pdf.source: item for item in parsed}
         touched = set(self.drafts) | {entry[0] for entry in self.history}
         for index, item in enumerate(self.items):
-            final = remaining.pop(item.pdf.source)
+            final = remaining.pop(self.scan_origins.get(index, item.pdf.source))
             if index in touched or item.state != "Revisar":
                 # O usuário viu e escolheu esta proposta. Não altere o conteúdo da decisão.
                 item.provisional = False
             else:
                 self.items[index] = final
         self.items.extend(remaining.values())
-        self.folders = folders
+        self.folders = sorted(set(folders) | self.scan_folders, key=str.casefold)
         self.complete = True
 
     def _summary(self):
@@ -474,9 +520,9 @@ class App:
         self.save_button.configure(text=f"Salvar plano ({ready})",
                                    state="normal" if ready and self.complete and not self.running else "disabled")
         self.move_button.configure(text=f"Mover seleção ({count})",
-                                   state="normal" if count and self.complete and not self.running else "disabled")
+                                   state="normal" if count and not self.saving and not (self.running and self.cancelled) else "disabled")
         self.undo_button.configure(state="normal" if self.history and not self.saving else "disabled")
-        restore = self.folder.get() and not self.running and (self.complete or not self.items)
+        restore = self.folder.get() and not self.running and not self.saving
         self.restore_button.configure(state="normal" if restore else "disabled")
 
     def _refresh(self, preferred=None, *, stream=False):
@@ -711,7 +757,7 @@ class App:
             self.filter.set("Todos")
             self.search.set("")
             if self.running or not self.complete:
-                self.status.set("PDFs disponíveis revisados. Mover e salvar exigem uma análise concluída.")
+                self.status.set("PDFs disponíveis revisados. Você já pode mover os aprovados; salvar plano aguarda o fim.")
             else:
                 self.status.set("Revisão completa. Salve o plano ou selecione aprovados para mover.")
 
@@ -744,7 +790,7 @@ class App:
 
     def _move(self):
         """Pede a conferência de cada caminho antes de passar as cópias aprovadas ao executor."""
-        if self.running or not self.complete:
+        if self.saving or (self.running and self.cancelled):
             return
         root = Path(self.folder.get()).resolve()
         try:
@@ -756,12 +802,26 @@ class App:
             self.status.set("Selecione PDFs aprovados cujo nome ou pasta precisa mudar.")
             return
         pairs = [(p.source, root / p.subject / p.proposed_name) for p in commands]
-        if ConfirmPaths(self.root, root, pairs, "Mover").result:
-            self._file_task(lambda: execute(root, commands), "Movendo PDFs…")
+        if not ConfirmPaths(self.root, root, pairs, "Mover").result:
+            return
+        operation = lambda: execute(root, commands)
+        if not self.running:
+            self._file_task(operation, "Movendo PDFs…")
+            return
+        self.saving = True
+        self.cancel_button.configure(state="disabled")
+        self._refresh()
+        self.status.set("Lote confirmado. Movendo assim que o PDF em leitura terminar…")
+        with self.scan_lock:
+            if self.scan_accepting:
+                self.scan_moves.put(operation)
+            else:
+                # O resultado final ainda está na fila da janela; execute após recebê-lo.
+                self.deferred_move = operation
 
     def _undo_move(self):
         """Fixa a última sessão compatível com a raiz para restaurar somente o lote exibido."""
-        if self.running or not self.folder.get() or (self.items and not self.complete):
+        if self.running or self.saving or not self.folder.get():
             return
         root = Path(self.folder.get()).resolve()
         try:
@@ -793,7 +853,7 @@ class App:
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _file_result(self, result):
+    def _file_result(self, result, *, during_scan=False):
         """Atualiza só os caminhos confirmados pelo histórico e preserva as demais revisões."""
         restoring = "restored" in result
         changes = result["restored_paths" if restoring else "moved_paths"]
@@ -811,18 +871,33 @@ class App:
             item.filename = target.name
             item.folder = "" if item.pdf.current_folder == "." else item.pdf.current_folder
             item.state = "Revisar" if restoring else "Movidos"
+            item.provisional = False
+            if not restoring and during_scan:
+                for directory in target.parent.parents:
+                    if directory == Path(self.folder.get()):
+                        break
+                    if directory.is_relative_to(Path(self.folder.get())):
+                        self.scan_folders.add(directory.relative_to(Path(self.folder.get())).as_posix())
+                if item.folder:
+                    self.scan_folders.add(item.folder)
         self.history = [entry for entry in self.history if entry[0] not in changed]
         if not self.drafts and not any(row.state in ("Aprovados", "Manter") for row in self.items):
             self.dirty = False
         self.saving = False
-        self._busy(False)
+        if during_scan:
+            self.cancel_button.configure(state="normal")
+            self.folders = sorted(set(self.folders) | self.scan_folders, key=str.casefold)
+            self.selector.configure(values=self.folders)
+            self._refresh()
+        else:
+            self._busy(False)
         if restoring:
             message = f"Restaurados: {len(changes)} · Bloqueados: {result['blocked']}"
             if len(changes) > len(changed):
                 message += " · Reanalise para atualizar a lista."
         else:
             message = f"Movidos: {len(changes)} · Ignorados: {result['skipped']} · Falhas: {result['failed']}"
-        self.status.set(message)
+        self.status.set(message + (" · Análise continua" if during_scan else ""))
         if result.get("errors"):
             messagebox.showwarning("Confira o resultado", message + "\n\n" + "\n".join(result["errors"][:8]))
 

@@ -182,7 +182,7 @@ def save_plan(root, reviews, output):
         temporary.unlink(missing_ok=True)
 
 
-def scan(root, scope, ocr, cancel, progress, *, on_item=None):
+def scan(root, scope, ocr, cancel, progress, *, on_item=None, on_boundary=None):
     """Combina leitura progressiva, classificação e títulos salvos. Devolve os itens revisáveis e
     o índice de pastas para a janela.
     """
@@ -207,7 +207,7 @@ def scan(root, scope, ocr, cancel, progress, *, on_item=None):
         on_item(review, folders)
 
     proposals = analyze(root, ocr, cancel=cancel, scope=scope, reader=reader,
-                        on_read=ready if on_item is not None else None)
+                        on_read=ready if on_item is not None else None, on_boundary=on_boundary)
     if cancel():
         raise InterruptedError
     return _build_reviews(proposals, folders, evidence), folders
