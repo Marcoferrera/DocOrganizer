@@ -1,3 +1,8 @@
+# Docorganizer 3.0.2 RC4 (candidata)
+
+- Mover aprovados: confirma todos os PDFs verdes aprovados, sem depender da seleção atual. Mover seleção: permite apenas aprovados ou editados explicitamente selecionados; nenhum PDF pendente não editado é incluído. Confirmação exibe os caminhos antes de movimentar e cancelar mantém o rascunho.
+- Desinstalação pelo arquivo nativo na pasta instalada e por atalho de nome legível, sem opção no menu da aplicação.
+
 # Docorganizer 3.0.2 RC3 (candidata)
 
 - Identidade visual: nome Docorganizer dentro da folha, acima da faixa de leitura. Os ícones maiores incluem a marca; os três formatos pequenos preservam o símbolo legível. Não modifica o motor nem as regras da RC2.

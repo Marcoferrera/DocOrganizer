@@ -2,7 +2,7 @@ name: Instalador candidato Windows
 
 on:
   push:
-    branches: ["candidate/docorganizer-3.0.2-rc3"]
+    branches: ["candidate/docorganizer-3.0.2-rc4"]
 
 permissions:
   contents: read
@@ -43,16 +43,25 @@ jobs:
       - name: Instalação e desinstalação em diretório temporário
         shell: pwsh
         run: |
-          $setup = (Get-Item 'dist/installer/Docorganizer-3.0.2-rc.3-Setup.exe').FullName
+          $setup = (Get-Item 'dist/installer/Docorganizer-3.0.2-rc.4-Setup.exe').FullName
           $dir = Join-Path $env:RUNNER_TEMP 'Docorganizer-candidato'
           if (Test-Path $dir) { throw 'Diretório temporário não está vazio.' }
-          $install = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOICONS /DIR=`"$dir`"" -PassThru -Wait
+          $install = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dir`"" -PassThru -Wait
           if ($install.ExitCode -ne 0) { throw "Instalação falhou: $($install.ExitCode)" }
           $env:DOCORGANIZER_TEST_EXE = Join-Path $dir 'DocOrganizer2.exe'
-          $python = Join-Path $PWD '.venv\Scripts\python.exe'
-          # A função de produção deve encontrar o executável registrado nesta instalação real.
-          $uninstall = & $python -c 'import os, sys; from desktop_actions import installed_uninstaller; sys.frozen=True; sys.executable=os.environ["DOCORGANIZER_TEST_EXE"]; result=installed_uninstaller(); assert result is not None; print(result)'
-          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $uninstall)) { throw 'Desinstalador não localizado.' }
+          # Verifica o desinstalador nativo registrado para esta instalação e o alvo do atalho.
+          $registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{B07CE6F3-73D6-4D7D-92B9-1FC5E5615C2A}_is1'
+          $uninstall = (Get-ItemPropertyValue -LiteralPath $registry -Name UninstallString).Trim('"')
+          $expected = Join-Path $dir 'unins000.exe'
+          if ($uninstall -ne $expected -or -not (Test-Path -LiteralPath $expected -PathType Leaf) -or
+              -not (Test-Path -LiteralPath (Join-Path $dir 'unins000.dat') -PathType Leaf)) {
+            throw 'Desinstalador nativo não encontrado na pasta instalada.'
+          }
+          $shortcut = Join-Path $dir 'Desinstalar Docorganizer.lnk'
+          if (-not (Test-Path -LiteralPath $shortcut -PathType Leaf)) { throw 'Atalho de desinstalação ausente.' }
+          $shell = New-Object -ComObject WScript.Shell
+          $target = $shell.CreateShortcut($shortcut).TargetPath
+          if ($target -ne $uninstall) { throw 'O atalho não aponta para o desinstalador registrado.' }
           $app = Start-Process -FilePath $env:DOCORGANIZER_TEST_EXE -PassThru
           try {
             for ($i=0; $i -lt 30; $i++) {
@@ -61,20 +70,21 @@ jobs:
               if ($app.HasExited) { throw 'A interface fechou inesperadamente.' }
               if ($app.MainWindowHandle -ne 0) { break }
             }
-            if ($app.MainWindowTitle -notlike 'Docorganizer 3.0.2 RC3*') { throw 'A interface esperada não abriu.' }
+            if ($app.MainWindowTitle -notlike 'Docorganizer 3.0.2 RC4*') { throw 'A interface esperada não abriu.' }
             if (-not $app.CloseMainWindow()) { throw 'Não foi possível fechar a interface.' }
             if (-not $app.WaitForExit(15000)) { throw 'A interface não encerrou.' }
           } finally {
             if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
           }
           $removal = Start-Process -FilePath $uninstall -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru -Wait
-          if ($removal.ExitCode -ne 0 -or (Test-Path -LiteralPath $env:DOCORGANIZER_TEST_EXE)) { throw 'Desinstalação falhou.' }
+          if ($removal.ExitCode -ne 0 -or (Test-Path -LiteralPath $env:DOCORGANIZER_TEST_EXE) -or
+              (Test-Path -LiteralPath $shortcut)) { throw 'Desinstalação falhou.' }
           Get-FileHash -Algorithm SHA256 $setup | ForEach-Object { "$($_.Hash.ToLower())  $([IO.Path]::GetFileName($setup))" } | Set-Content -Encoding ascii "$setup.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: Docorganizer-3.0.2-rc.3-Windows-x64
+          name: Docorganizer-3.0.2-rc.4-Windows-x64
           path: |
-            dist/installer/Docorganizer-3.0.2-rc.3-Setup.exe
-            dist/installer/Docorganizer-3.0.2-rc.3-Setup.exe.sha256
+            dist/installer/Docorganizer-3.0.2-rc.4-Setup.exe
+            dist/installer/Docorganizer-3.0.2-rc.4-Setup.exe.sha256
           if-no-files-found: error
           retention-days: 7

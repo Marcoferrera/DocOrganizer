@@ -1,6 +1,6 @@
 ﻿; Nome e versão usados no instalador e na lista de aplicativos do Windows.
 #define AppName "Docorganizer"
-#define AppVersion "3.0.2-rc.3"
+#define AppVersion "3.0.2-rc.4"
 
 ; Instala por usuário, define a pasta de saída e mantém o identificador de atualização.
 [Setup]
@@ -10,7 +10,7 @@ AppVersion={#AppVersion}
 DefaultDirName={localappdata}\Programs\DocOrganizer2
 DefaultGroupName={#AppName}
 OutputDir=dist\installer
-OutputBaseFilename=Docorganizer-3.0.2-rc.3-Setup
+OutputBaseFilename=Docorganizer-3.0.2-rc.4-Setup
 Compression=lzma2
 SolidCompression=yes
 PrivilegesRequired=lowest
@@ -30,8 +30,9 @@ Source: "dist\DocOrganizer2\*"; DestDir: "{app}"; Flags: ignoreversion recursesu
 Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 
-; Fixa um atalho no menu Iniciar e vincula o atalho da área de trabalho à opção abaixo.
+; Cria atalhos de uso e um acesso ao desinstalador nativo na pasta instalada.
 [Icons]
+Name: "{app}\Desinstalar Docorganizer"; Filename: "{uninstallexe}"
 Name: "{group}\Docorganizer"; Filename: "{app}\DocOrganizer2.exe"
 Name: "{autodesktop}\Docorganizer"; Filename: "{app}\DocOrganizer2.exe"; Tasks: desktopicon
 

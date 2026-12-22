@@ -172,8 +172,9 @@ class ProgressiveReviewTests(unittest.TestCase):
         self.assertEqual(len(ui.items), 1)
         self.assertEqual(ui.filename.get(), "rascunho.pdf")
         self.assertTrue(ui.dirty)
-        for control in (ui.move_button, ui.save_button):
-            self.assertTrue(control.instate(["disabled"]))
+        self.assertTrue(ui.move_button.instate(["!disabled"]))
+        self.assertTrue(ui.save_button.instate(["disabled"]))
+        self.assertTrue(ui.move_approved_button.instate(["disabled"]))
         self.assertTrue(ui.name_entry.instate(["!disabled"]))
         self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["a.pdf", "b.pdf"])
 
@@ -266,6 +267,73 @@ class ProgressiveReviewTests(unittest.TestCase):
         self.assertEqual(self.a.read_bytes(), original)
         self.assertFalse(target.exists())
         self.assertEqual(ui.drafts[1][1], "outro-rascunho.pdf")
+
+    def test_move_all_approved_is_independent_of_selected_pending_pdf(self):
+        ui, release_b = self.open_app_paused_on_second_pdf(pause_third=True)
+        a_bytes, b_bytes, c_bytes = self.a.read_bytes(), self.b.read_bytes(), self.c.read_bytes()
+        self.approve_first(ui, "primeiro.pdf")
+        release_b.set()
+        self.wait_until(lambda: self.c_started.is_set() and len(ui.items) == 2)
+        ui.table.selection_set("1")
+        self.window.update()
+        ui.destination.set("Revisados")
+        ui.filename.set("segundo.pdf")
+        ui.approve.invoke()
+        self.release_c.set()
+        self.wait_until(lambda: not ui.running and ui.complete)
+        # A aprovação avança a revisão, mas não seleciona os documentos anteriores.
+        ui.table.selection_set("2")
+        self.window.update()
+        self.assertTrue(ui.move_button.instate(["disabled"]))
+        self.assertTrue(ui.move_approved_button.instate(["!disabled"]))
+        self.assertEqual(ui.move_approved_button.cget("text"), "Mover aprovados (2)")
+        first, second = self.root / "Revisados" / "primeiro.pdf", self.root / "Revisados" / "segundo.pdf"
+        with patch("app_v2.ConfirmPaths") as dialog:
+            dialog.return_value.result = False
+            ui.move_approved_button.invoke()
+            self.assertEqual(dialog.call_args.args[-2], [(self.a, first), (self.b, second)])
+        self.assertTrue(self.a.exists() and self.b.exists())
+        with patch("app_v2.ConfirmPaths") as dialog:
+            dialog.return_value.result = True
+            ui.move_approved_button.invoke()
+        self.wait_until(lambda: not ui.running and ui.items[0].state == "Movidos")
+        self.assertEqual(first.read_bytes(), a_bytes)
+        self.assertEqual(second.read_bytes(), b_bytes)
+        self.assertEqual(self.c.read_bytes(), c_bytes)
+        self.assertEqual([r.state for r in ui.items], ["Movidos", "Movidos", "Revisar"])
+        self.assertTrue(ui.move_approved_button.instate(["disabled"]))
+        self.confirm_undo(ui)
+        self.wait_until(lambda: not ui.running and self.a.exists() and self.b.exists())
+        self.assertEqual(self.a.read_bytes(), a_bytes)
+        self.assertEqual(self.b.read_bytes(), b_bytes)
+
+    def test_edited_selection_can_move_without_prior_approval_after_confirming(self):
+        ui, release_b = self.open_app_paused_on_second_pdf()
+        original = self.a.read_bytes()
+        ui.destination.set("Revisados")
+        ui.filename.set("direto.pdf")
+        target = self.root / "Revisados" / "direto.pdf"
+        self.assertEqual(ui.items[0].state, "Revisar")
+        self.assertIn(0, ui.drafts)
+        self.assertTrue(ui.move_button.instate(["!disabled"]))
+        self.assertTrue(ui.move_approved_button.instate(["disabled"]))
+        self.assertEqual(self.confirm_move(ui, confirm=False), [(self.a, target)])
+        self.assertIn(0, ui.drafts)
+        self.assertEqual(ui.items[0].state, "Revisar")
+        self.assertTrue(self.a.exists())
+        self.assertFalse(target.exists())
+        self.assertEqual(self.confirm_move(ui), [(self.a, target)])
+        self.assertTrue(self.a.exists())
+        release_b.set()
+        self.wait_until(lambda: not ui.running and ui.items[0].state == "Movidos")
+        self.assertFalse(self.a.exists())
+        self.assertEqual(target.read_bytes(), original)
+        self.assertNotIn(0, ui.drafts)
+        self.assertEqual(ui.items[1].state, "Revisar")
+        self.assertTrue(self.b.exists())
+        self.confirm_undo(ui)
+        self.wait_until(lambda: not ui.running and self.a.exists())
+        self.assertEqual(self.a.read_bytes(), original)
 
     def test_queued_move_checks_source_identity_again_and_does_not_copy_changed_pdf(self):
         ui, release_b = self.open_app_paused_on_second_pdf()
