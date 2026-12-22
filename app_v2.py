@@ -138,24 +138,17 @@ class App:
         # O rodapé mostra o estado do lote inteiro, mesmo durante uma busca.
         footer = ttk.Frame(root, padding=(18, 10))
         footer.pack(side="bottom", fill="x")
-        actions = ttk.Frame(footer)
-        actions.pack(fill="x")
-        statusbar = ttk.Frame(footer)
-        statusbar.pack(fill="x", pady=(5, 0))
-        self.undo_button = ttk.Button(actions, text="Desfazer revisão", command=self._undo_review)
+        self.undo_button = ttk.Button(footer, text="Desfazer revisão", command=self._undo_review)
         self.undo_button.pack(side="left")
-        self.restore_button = ttk.Button(actions, text="Desfazer movimento", command=self._undo_move)
+        self.restore_button = ttk.Button(footer, text="Desfazer movimento", command=self._undo_move)
         self.restore_button.pack(side="left", padx=6)
-        self.move_approved_button = ttk.Button(actions, style="Primary.TButton",
-                                               command=lambda: self._move(all_approved=True))
-        self.move_approved_button.pack(side="right")
-        self.move_button = ttk.Button(actions, command=self._move)
-        self.move_button.pack(side="right", padx=6)
-        self.save_button = ttk.Button(actions, command=self._save)
-        self.save_button.pack(side="right")
-        self.cancel_button = ttk.Button(statusbar, text="Cancelar análise", command=self._cancel)
-        ttk.Label(statusbar, textvariable=self.status, wraplength=680).pack(side="left", padx=5, fill="x", expand=True, anchor="w")
-        self.progress = ttk.Progressbar(statusbar, length=115, mode="determinate")
+        self.move_button = ttk.Button(footer, style="Primary.TButton", command=self._move)
+        self.move_button.pack(side="right")
+        self.save_button = ttk.Button(footer, command=self._save)
+        self.save_button.pack(side="right", padx=6)
+        self.cancel_button = ttk.Button(footer, text="Cancelar", command=self._cancel)
+        ttk.Label(footer, textvariable=self.status, wraplength=275).pack(side="left", padx=5)
+        self.progress = ttk.Progressbar(footer, length=115, mode="determinate")
 
         area = tk.Frame(root, bg="#eef2f6")
         area.pack(fill="both", expand=True, padx=16, pady=14)
@@ -196,7 +189,7 @@ class App:
         self.table.tag_configure("draft", foreground="#784700", background="#fff0ca")
         self.table.tag_configure("matched", foreground="#176040", background="#eaf8ec")
         self.table.bind("<Control-a>", self._select_visible)
-        ttk.Label(left, text="Mover aprovados: todos com estado Aprovado. Mover seleção: só as linhas aprovadas ou editadas selecionadas.",
+        ttk.Label(left, text="Em Aprovados, selecione com Ctrl ou Shift. Ctrl+A seleciona os visíveis.",
                   foreground="#42566b", wraplength=470).grid(row=3, column=0, sticky="w", pady=(6, 0))
         self.table.tag_configure("blocked", foreground="#a64224")
         self.table.bind("<<TreeviewSelect>>", self._details)
@@ -492,15 +485,11 @@ class App:
     def _summary(self):
         """Habilita ações independentes para a seleção, o histórico e o conjunto revisado."""
         count = len(self._selected_batch())
-        approved = sum(item.state == "Aprovados" for item in self.items)
         ready = sum(item.state in ("Aprovados", "Manter") for item in self.items)
-        can_move = not self.saving and not (self.running and self.cancelled)
-        self.move_approved_button.configure(text=f"Mover aprovados ({approved})",
-                                           state="normal" if approved and can_move else "disabled")
         self.save_button.configure(text=f"Salvar plano ({ready})",
                                    state="normal" if ready and self.complete and not self.running else "disabled")
         self.move_button.configure(text=f"Mover seleção ({count})",
-                                   state="normal" if count and can_move else "disabled")
+                                   state="normal" if count and not self.saving and not (self.running and self.cancelled) else "disabled")
         self.undo_button.configure(state="normal" if self.history and not self.saving else "disabled")
         restore = self.folder.get() and not self.running and not self.saving
         self.restore_button.configure(state="normal" if restore else "disabled")
@@ -607,7 +596,7 @@ class App:
                     self.detail.insert("end", value + "\n")
         else:
             if len(selected) > 1:
-                self.detail.insert("end", f"{len(selected)} PDFs selecionados.\n\nSelecione somente itens aprovados ou editados para mover esse lote. Confira a lista antes de confirmar.")
+                self.detail.insert("end", f"{len(selected)} PDFs selecionados.\n\nSomente uma seleção de aprovados pode ser movida. Confira a lista antes de confirmar.")
             else:
                 self.detail.insert("end", "Selecione um PDF para conferir as evidências.")
         self.detail.yview_moveto(0)
@@ -645,11 +634,11 @@ class App:
         item = self.items[self.current]
         if item.state != "Revisar":
             item.state = "Revisar"
+            self._summary()
             for tab, button in self.tabs.items():
                 count = sum(tab == "Todos" or row.state == tab for row in self.items)
                 button.configure(text=f"{tab}  {count}")
 
-        self._summary()
         if item.pdf.identity and self.table.exists(str(self.current)):
             self.table.set(str(self.current), "state", "Editado")
             self.table.item(str(self.current), tags=("draft",))
@@ -737,9 +726,9 @@ class App:
             self.filter.set("Todos")
             self.search.set("")
             if self.running or not self.complete:
-                self.status.set("Você já pode clicar em Mover aprovados ou selecionar itens editados; salvar plano aguarda o fim.")
+                self.status.set("PDFs disponíveis revisados. Você já pode mover os aprovados; salvar plano aguarda o fim.")
             else:
-                self.status.set("Revisão completa. Salve o plano ou clique em Mover aprovados.")
+                self.status.set("Revisão completa. Salve o plano ou selecione aprovados para mover.")
 
     def _select_visible(self, event=None):
         """Seleciona só as linhas visíveis para que a busca delimite o lote."""
@@ -764,39 +753,22 @@ class App:
         return "break"
 
     def _selected_batch(self):
-        """Não inclui linhas pendentes não editadas, mantidas ou já movimentadas."""
-        selected = [(int(key), self.items[int(key)]) for key in self.table.selection()]
-        if not all(row.state == "Aprovados" or
-                   (row.state == "Revisar" and index in self.drafts and row.pdf.identity)
-                   for index, row in selected):
-            return []
-        return [row for _, row in selected]
+        """Exclui as demais linhas do lote e impede misturar pendentes com aprovados."""
+        selected = [self.items[int(key)] for key in self.table.selection()]
+        return selected if all(row.state == "Aprovados" for row in selected) else []
 
-    def _move(self, *, all_approved=False):
-        """Confirma o lote inteiro de aprovados ou uma seleção de aprovados/rascunhos explícitos."""
+    def _move(self):
+        """Pede a conferência de cada caminho antes de passar as cópias aprovadas ao executor."""
         if self.saving or (self.running and self.cancelled):
             return
         root = Path(self.folder.get()).resolve()
         try:
-            if all_approved:
-                reviewed = [row for row in self.items if row.state == "Aprovados"]
-            else:
-                selected = self._selected_batch()
-                reviewed = []
-                for key, row in zip(self.table.selection(), selected):
-                    if row.state == "Aprovados":
-                        reviewed.append(row)
-                    else:
-                        # Valida em uma cópia. Cancelar a conferência mantém o estado Editado.
-                        draft = replace(row)
-                        draft.approve(root, *self.drafts[int(key)])
-                        reviewed.append(draft)
-            commands = movement_plan(root, reviewed)
+            commands = movement_plan(root, self._selected_batch())
         except (ValueError, OSError) as error:
             messagebox.showerror("Confira os destinos", str(error))
             return
         if not commands:
-            self.status.set("Selecione PDFs aprovados ou editados que precisam mudar, ou use Mover aprovados.")
+            self.status.set("Selecione PDFs aprovados cujo nome ou pasta precisa mudar.")
             return
         pairs = [(p.source, root / p.subject / p.proposed_name) for p in commands]
         if not ConfirmPaths(self.root, root, pairs, "Mover").result:
