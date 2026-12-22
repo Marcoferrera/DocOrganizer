@@ -47,6 +47,7 @@ class Review:
     filename: str
     title: str
     state: str = "Revisar"
+    provisional: bool = False
 
     def approve(self, root, folder, name):
         """Valida a identidade disponível, o nome para Windows e os limites da pasta antes de
@@ -181,11 +182,11 @@ def save_plan(root, reviews, output):
         temporary.unlink(missing_ok=True)
 
 
-def scan(root, scope, ocr, cancel, progress):
+def scan(root, scope, ocr, cancel, progress, *, on_item=None):
     """Combina leitura progressiva, classificação e títulos salvos. Devolve os itens revisáveis e
     o índice de pastas para a janela.
     """
-    from engine_v2 import analyze, restore_titles
+    from engine_v2 import analyze
     from progressive_reader import read_pdf
     folders = folder_index(root)
     leaves = sorted({path.split("/")[-1] for path in folders})
@@ -200,9 +201,21 @@ def scan(root, scope, ocr, cancel, progress):
         evidence[path] = data
         return data
 
-    proposals = analyze(root, ocr, cancel=cancel, scope=scope, reader=reader)
+    def ready(proposal):
+        review, = _build_reviews([proposal], folders, evidence)
+        review.provisional = True
+        on_item(review, folders)
+
+    proposals = analyze(root, ocr, cancel=cancel, scope=scope, reader=reader,
+                        on_read=ready if on_item is not None else None)
     if cancel():
         raise InterruptedError
+    return _build_reviews(proposals, folders, evidence), folders
+
+
+def _build_reviews(proposals, folders, evidence):
+    """Enriquece a evidência e preserva títulos adiados tanto na prévia como no lote final."""
+    from engine_v2 import restore_titles
     items = prepare(restore_titles(proposals), folders)
     for item in items:
         p = item.pdf
@@ -240,4 +253,4 @@ def scan(root, scope, ocr, cancel, progress):
         if not data["text"].strip():
             item.folder = ""
             p.evidence = "Confira o arquivo original."
-    return items, folders
+    return items
