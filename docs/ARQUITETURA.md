@@ -2,6 +2,26 @@
 
 O aplicativo extrai texto e metadados do PDF. Quando há pouco texto, pode usar o Tesseract para reconhecer caracteres da página. O classificador combina regras, palavras-chave e exemplos de pastas existentes. A interface mostra as sugestões para aprovação. Só depois da confirmação o executor move os arquivos selecionados e registra o lote no SQLite.
 
+## Fluxo da linha 3.0.2 RC4
+
+```text
+PDFs da pasta escolhida
+       |
+       v  leitura e OCR local (um documento por vez)
+Proposta provisória -> fila visível -> revisão humana -> autorização do lote
+       |                                                  |
+       v                                                  v
+Sugestão final / evidências                         fila de movimentos
+                                                          |
+                                        limite entre documentos
+                                                          |
+                                          executor + histórico SQLite
+                                                          |
+                                           verificação / Desfazer
+```
+
+A RC4 libera a revisão conforme cada PDF termina. Para mover, aprove e selecione os itens, depois confirme os caminhos. O executor verifica novamente a identidade e o destino; não sobrescreve um arquivo ocupado. Durante a análise, o movimento confirmado aguarda um limite entre documentos e ocorre no mesmo trabalhador, evitando disputa entre leitura e gravação. O identificador da origem preserva a linha já movida quando chegam as sugestões finais. Cancelar a análise preserva os itens concluídos e os rascunhos da janela, mas não salva uma sessão de revisão persistente. Desfazer movimentos e exportar um plano completo aguardam a conclusão da análise, exceto que, após cancelar, é possível desfazer um movimento já realizado; a exportação completa continua bloqueada.
+
 ## Como encontrar cada parte do código
 
 Cada arquivo Python começa com um resumo. Logo após cada declaração de classe ou função, o texto entre três aspas explica sua responsabilidade. No VS Code, passe o mouse sobre o nome de uma função para consultar essa explicação. Use F12 sobre uma chamada para abrir a definição.

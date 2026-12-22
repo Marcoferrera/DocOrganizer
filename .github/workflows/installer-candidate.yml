@@ -1,6 +1,7 @@
 name: Instalador candidato Windows
 
 on:
+  workflow_dispatch:
   push:
     branches: ["candidate/docorganizer-3.0.2-rc4"]
 

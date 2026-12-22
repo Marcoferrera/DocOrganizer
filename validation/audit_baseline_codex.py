@@ -11,7 +11,7 @@ from engine_v2 import analyze, available_ocr
 import subject_classifier as sc
 
 
-def _decision_logic(proposal, adaptive_subject, adaptive_status, kind, ranked):
+def _decision_logic(proposal, adaptive_subject, kind, ranked):
     """Infere sinais compatíveis com cada regra a partir dos resultados. Uma coincidência de temas
     não prova qual regra decidiu.
     """
@@ -53,7 +53,7 @@ def run_baseline(folder: Path, output: Path, use_ocr: bool = False) -> dict:
         adaptive_subject = result.get("subject", "")
         adaptive_status = result.get("status", "")
 
-        logics = _decision_logic(p, adaptive_subject, adaptive_status, kind, ranked)
+        logics = _decision_logic(p, adaptive_subject, kind, ranked)
 
         records.append({
             "file_hash_sha256": __import__("hashlib").sha256(p.source.read_bytes()).hexdigest(),

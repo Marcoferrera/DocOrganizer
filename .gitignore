@@ -22,3 +22,21 @@ analysis_*.csv
 baseline*.json
 labels_*.csv
 build_log.txt
+
+# Dados privados e artefatos de uso local (mantenha fora do Git)
+*.pdf
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+*.log
+relatorios/
+Plano-Docorganizer*.html
+Plano-Docorganizer*.json
+.env
+.env.*
