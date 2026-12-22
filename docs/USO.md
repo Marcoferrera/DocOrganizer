@@ -13,3 +13,7 @@
 
 No menu superior esquerdo, **Sobre** e **Licenças** abrem as informações e os avisos de terceiros. Para certificados digitalizados, ative o OCR. Confira o título proposto e clique em **Usar título encontrado** para substituir o nome na revisão.
 
+
+## Desinstalação (3.0.2 RC1)
+
+No menu, escolha **Desinstalar programa**. Aguarde qualquer análise ou movimentação terminar, salve o plano se necessário e confirme a saída. O aplicativo abre o desinstalador registrado do Windows. A desinstalação não restaura PDFs que já foram movimentados. Para execução pelo código, use as instruções exibidas; a edição Debug portátil continua separada.

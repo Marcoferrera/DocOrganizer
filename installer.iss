@@ -1,6 +1,6 @@
 ﻿; Nome e versão usados no instalador e na lista de aplicativos do Windows.
 #define AppName "Docorganizer"
-#define AppVersion "3.0.1"
+#define AppVersion "3.0.2-rc.1"
 
 ; Instala por usuário, define a pasta de saída e mantém o identificador de atualização.
 [Setup]
@@ -10,7 +10,7 @@ AppVersion={#AppVersion}
 DefaultDirName={localappdata}\Programs\DocOrganizer2
 DefaultGroupName={#AppName}
 OutputDir=dist\installer
-OutputBaseFilename=Docorganizer-3.0.1-Setup
+OutputBaseFilename=Docorganizer-3.0.2-rc.1-Setup
 Compression=lzma2
 SolidCompression=yes
 PrivilegesRequired=lowest

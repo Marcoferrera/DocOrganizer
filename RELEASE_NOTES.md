@@ -1,3 +1,9 @@
+# Docorganizer 3.0.2 RC1 (candidata)
+
+- Opção Desinstalar programa no menu; bloqueada durante operações, com confirmação de saída e abertura do desinstalador original do Windows.
+- A versão Debug não muda. Não altera leitura, classificação, OCR ou movimentações de PDFs.
+- A validação da instalação e desinstalação no Windows é necessária antes de publicar uma nova versão estável.
+
 # Docorganizer 3.0.1
 
 - Nome e ícone atualizados na interface e na distribuição Windows x64.
